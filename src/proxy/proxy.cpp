@@ -19,7 +19,7 @@ DWORD g_initializing_thread = 0;
 ssasr::InitResult g_result = ssasr::InitResult::NeverCalled;
 INIT_ONCE g_system_once = INIT_ONCE_STATIC_INIT;
 HMODULE g_system = nullptr;
-FARPROC g_system_exports[6]{};
+FARPROC g_system_exports[ssasr::kSystemDinputExports]{};
 
 __declspec(noreturn) void Unrecoverable() {
     OutputDebugStringW(L"SSASR loader: host could not restore partial changes; refusing to start the game.\n");
@@ -235,14 +235,12 @@ BOOL CALLBACK LoadSystemDinput(PINIT_ONCE,PVOID,PVOID*) {
     wcscpy_s(path+length,_countof(path)-length,L"\\dinput8.dll");
     HMODULE module=LoadLibraryExW(path,nullptr,LOAD_LIBRARY_SEARCH_SYSTEM32);
     if (!module || module==g_self) return TRUE;
-    static const char* names[]={"DirectInput8Create","DllCanUnloadNow","DllGetClassObject",
-        "DllRegisterServer","DllUnregisterServer","GetdfDIJoystick"};
-    FARPROC addresses[6]{};
-    for (int i=0;i<6;++i) {
-        addresses[i]=GetProcAddress(module,names[i]);
-        if (!addresses[i]) return TRUE;
-    }
-    for (int i=0;i<6;++i) g_system_exports[i]=addresses[i];
+    /* Under Proton the system dinput8.dll has no GetdfDIJoystick. Requiring it left every
+       export unforwarded: DirectInput8Create failed and the game crashed on its null result. */
+    FARPROC addresses[ssasr::kSystemDinputExports]{};
+    for (int i=0;i<ssasr::kSystemDinputExports;++i) addresses[i]=GetProcAddress(module,ssasr::kSystemDinputExportNames[i]);
+    if (!ssasr::UsableSystemDinput(addresses)) return TRUE;
+    for (int i=0;i<ssasr::kSystemDinputExports;++i) g_system_exports[i]=addresses[i];
     g_system=module;return TRUE;
 }
 FARPROC SystemExport(int index) {

@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.3.4
+
+**ChaoGarage now works on Linux under Proton.** Until now the game showed a white screen and closed under Proton as soon as ChaoGarage's `dinput8.dll` was in the game folder, with or without mods. Tested in the game (2026-12-15) on Kubuntu 26.04 with GE-Proton 11-18 and Steam Multiplayer 1.2.2: the loader and the mod started and the game reached its menus. That test used a 1.3.3 `dinput8.dll` with this one check changed in place; the release build is still to be tested in the game. Nobody has confirmed the Steam Deck yet.
+
+* Fixed: `dinput8.dll` forwards DirectInput to the system's `dinput8.dll`, and it required all six of that file's functions. Proton's `dinput8.dll` (Wine's) lacks `GetdfDIJoystick`, so nothing was forwarded: the game's `DirectInput8Create` call failed and the game crashed reading the null result. `GetdfDIJoystick` is now optional; the game itself never calls it (it imports only `DirectInput8Create`), and when it is missing the ChaoGarage copy returns null. The other five functions are still required. On Windows nothing changes: its `dinput8.dll` has all six.
+* Docs: the "Steam Deck and Linux" section in `docs/INSTALL.md` is no longer marked untested. It says the tested setup and that 1.3.4 is needed. `docs/TROUBLESHOOTING.md` explains the white screen under Proton with earlier releases.
+* Unchanged: the mod format, the start order, the capabilities, the game executable check, the start-up gate, and how game files are combined and served.
+
 ## 1.3.3
 
 **The game starts about 10 seconds faster with big mods.** Goes with Steam Multiplayer's next release (it doesn't require this release). Tested in the game (2026-11-12) with Metal Sonic, Egg Hangar, Steam Multiplayer and two other mods: every mod started with no message; from the second start on, the loader was ready about 1.2 seconds after it started instead of about 11.5 seconds with 1.3.2, and the game reached its front end about 14 seconds after pressing Play instead of about 24 seconds (both measured from Steam's launch to the front end's first shader load). The first start after installing it still checks everything once.

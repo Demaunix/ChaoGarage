@@ -58,4 +58,11 @@ struct IatOperations {
 };
 enum class IatResult { Replaced, ProtectedFailure, ForeignPointer, RestoreFailure };
 IatResult ReplaceIat(IatOperations& operations, void* volatile* slot, void* expected, void* replacement);
+
+/* The system dinput8.dll exports the proxy forwards, in the proxy's ordinal order. GetdfDIJoystick
+   (the last) is optional: Wine's dinput8.dll, which Proton uses, does not export it, and the game
+   imports only DirectInput8Create. Every other export must be there, or nothing is forwarded. */
+constexpr int kSystemDinputExports = 6;
+extern const char* const kSystemDinputExportNames[kSystemDinputExports];
+bool UsableSystemDinput(const FARPROC (&addresses)[kSystemDinputExports]);
 }

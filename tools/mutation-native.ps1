@@ -38,7 +38,8 @@ $mutants = @(
   @{ id = 'N25'; what = 'another loader''s mod.ini not skipped'; file = 'src\host\host.cpp'; find = 'if(anotherLoadersMod(config,other)){'; repl = 'if(false){'; test = 'e2e' },
   @{ id = 'N26'; what = 'a record trusted although the file ID differs'; file = 'src\host\archive_cache.h'; find = '(unsigned long)i.dwVolumeSerialNumber,(unsigned long)i.nFileIndexHigh,(unsigned long)i.nFileIndexLow,'; repl = '(unsigned long)i.dwVolumeSerialNumber,0ul,0ul,'; test = 'archive' },
   @{ id = 'N27'; what = 'a record trusted although the size differs'; file = 'src\host\archive_cache.h'; find = '(unsigned long)i.nFileSizeHigh,(unsigned long)i.nFileSizeLow,'; repl = '0ul,0ul,'; test = 'archive' },
-  @{ id = 'N28'; what = 'a record trusted although the creation time differs'; file = 'src\host\archive_cache.h'; find = '(unsigned long)i.ftCreationTime.dwHighDateTime,(unsigned long)i.ftCreationTime.dwLowDateTime);'; repl = '0ul,0ul);'; test = 'archive' }
+  @{ id = 'N28'; what = 'a record trusted although the creation time differs'; file = 'src\host\archive_cache.h'; find = '(unsigned long)i.ftCreationTime.dwHighDateTime,(unsigned long)i.ftCreationTime.dwLowDateTime);'; repl = '0ul,0ul);'; test = 'archive' },
+  @{ id = 'N29'; what = 'GetdfDIJoystick required again (Proton: nothing forwarded, the game crashes)'; file = 'src\proxy\bootstrap_policy.cpp'; find = 'for (int i=0;i<kSystemDinputExports-1;++i) if (!addresses[i]) return false;'; repl = 'for (int i=0;i<kSystemDinputExports;++i) if (!addresses[i]) return false;'; test = 'policy' }
 )
 foreach ($m in $mutants) {
     $text = [IO.File]::ReadAllText((Join-Path $root $m.file)) -replace "`r`n", "`n"

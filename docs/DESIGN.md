@@ -2,7 +2,7 @@
 
 ## Start-up sequence
 
-1. **`dinput8.dll` loads with the game.** In `DllMain` it only checks the game's header fields and replaces the game's `GetStartupInfoA` import slot — no allocation, file access, `LoadLibrary`, threads or user interface (Microsoft's DLL guidance). For any other program it is a pure DirectInput pass-through.
+1. **`dinput8.dll` loads with the game.** In `DllMain` it only checks the game's header fields and replaces the game's `GetStartupInfoA` import slot — no allocation, file access, `LoadLibrary`, threads or user interface (Microsoft's DLL guidance). For any other program it is a pure DirectInput pass-through. The system `dinput8.dll` is loaded on the first DirectInput call; all its exports are forwarded, and only `GetdfDIJoystick` may be missing (Wine's `dinput8.dll`, used by Proton, has none; the proxy's then returns null). If any other export is missing, nothing is forwarded.
 2. **The game's C runtime start-up calls `GetStartupInfoA`.** The replacement runs once, on the main thread, before the game's own initialization, and only when the exact expected call site is confirmed. It restores the slot, then:
    1. stays silent if it is not next to the game's `.exe` or there is no mod (`mods\*\mod.ini`);
    2. hashes the game's `.exe` (SHA-256 of the supported Steam build), else warns;

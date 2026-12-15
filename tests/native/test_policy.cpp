@@ -125,6 +125,21 @@ bool GateCases() {
     bytes[20]^=1;CHECK(!ssasr::SupportedStartupSpan(0x400000,0x648F4B,bytes,sizeof(bytes)));++passed;
     return true;
 }
+bool SystemDinputCases() {
+    /* Wine's dinput8.dll (Proton) has no GetdfDIJoystick: the other five are still forwarded. */
+    const char* names[]={"DirectInput8Create","DllCanUnloadNow","DllGetClassObject","DllRegisterServer","DllUnregisterServer","GetdfDIJoystick"};
+    for(int i=0;i<ssasr::kSystemDinputExports;++i){CHECK(strcmp(ssasr::kSystemDinputExportNames[i],names[i])==0);++passed;}
+    FARPROC all[ssasr::kSystemDinputExports];
+    for(int i=0;i<ssasr::kSystemDinputExports;++i)all[i]=reinterpret_cast<FARPROC>(static_cast<uintptr_t>(0x1000+i));
+    CHECK(ssasr::UsableSystemDinput(all));++passed;
+    FARPROC wine[ssasr::kSystemDinputExports];memcpy(wine,all,sizeof(all));wine[5]=nullptr;
+    CHECK(ssasr::UsableSystemDinput(wine));++passed;
+    for(int i=0;i<ssasr::kSystemDinputExports-1;++i){
+        FARPROC missing[ssasr::kSystemDinputExports];memcpy(missing,all,sizeof(all));missing[i]=nullptr;
+        CHECK(!ssasr::UsableSystemDinput(missing));++passed;
+    }
+    return true;
+}
 bool ProxyCases() {
     wchar_t path[32768];DWORD n=GetModuleFileNameW(nullptr,path,32768);CHECK(n>0&&n<32768);
     wchar_t* end=wcsrchr(path,L'\\');CHECK(end!=nullptr);wcscpy_s(end+1,32768-(end+1-path),L"dinput8.dll");
@@ -139,7 +154,9 @@ bool ProxyCases() {
     using NoArgs=HRESULT(WINAPI*)();
     CHECK(reinterpret_cast<NoArgs>(GetProcAddress(proxy,names[1]))()==reinterpret_cast<NoArgs>(GetProcAddress(real,names[1]))());++passed;
     using Format=const DIDATAFORMAT*(WINAPI*)();
-    CHECK(reinterpret_cast<Format>(GetProcAddress(proxy,names[5]))()==reinterpret_cast<Format>(GetProcAddress(real,names[5]))());++passed;
+    /* Wine's system dinput8.dll has no GetdfDIJoystick; the proxy then answers nullptr. */
+    auto realFormat=reinterpret_cast<Format>(GetProcAddress(real,names[5]));
+    CHECK(reinterpret_cast<Format>(GetProcAddress(proxy,names[5]))()==(realFormat?realFormat():nullptr));++passed;
     using GetClass=HRESULT(WINAPI*)(REFCLSID,REFIID,LPVOID*);
     GUID invalid{};void* a=reinterpret_cast<void*>(1);void* b=reinterpret_cast<void*>(1);
     HRESULT pa=reinterpret_cast<GetClass>(GetProcAddress(proxy,names[2]))(invalid,invalid,&a);
@@ -155,7 +172,7 @@ bool ProxyCases() {
     FreeLibrary(real);FreeLibrary(proxy);return true;
 }
 int main() {
-    if (!PolicyCases()||!TextCases()||!IatCases()||!GateCases()||!ProxyCases())return 1;
-    printf("PASS: %u native policy, warning-text, IAT, exact gate and genuine-system forwarding cases. No game access.\n",passed);
+    if (!PolicyCases()||!TextCases()||!IatCases()||!GateCases()||!SystemDinputCases()||!ProxyCases())return 1;
+    printf("PASS: %u native policy, warning-text, IAT, exact gate, system-dinput export and genuine-system forwarding cases. No game access.\n",passed);
     return 0;
 }

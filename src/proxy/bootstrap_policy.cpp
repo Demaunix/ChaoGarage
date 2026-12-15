@@ -144,4 +144,10 @@ IatResult ReplaceIat(IatOperations& operations, void* volatile* slot, void* expe
     }
     return previous == expected ? IatResult::Replaced : IatResult::ForeignPointer;
 }
+const char* const kSystemDinputExportNames[kSystemDinputExports] = {"DirectInput8Create","DllCanUnloadNow",
+    "DllGetClassObject","DllRegisterServer","DllUnregisterServer","GetdfDIJoystick"};
+bool UsableSystemDinput(const FARPROC (&addresses)[kSystemDinputExports]) {
+    for (int i=0;i<kSystemDinputExports-1;++i) if (!addresses[i]) return false;
+    return true;
+}
 }
