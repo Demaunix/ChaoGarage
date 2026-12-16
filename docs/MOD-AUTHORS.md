@@ -182,9 +182,10 @@ It looks for `ChaoGarageGetLoaderInfo` (absent before 1.1.0) and the capabilitie
 
 ## Checking the game before you patch it (1.4.0)
 
-Check the game's code in memory, not the executable file. ChaoGarage 1.4.0 checks, before any mod starts, that the code
-in memory is the Steam build's code (the code every native patch is made for); on some supported setups the file on disk
-differs while the code in memory is the same. Ask the loader:
+Don't rely on the executable file's hash alone: on some supported setups the file on disk differs while the code in memory
+is the Steam build's (the code every native patch is made for). Before any mod starts, ChaoGarage 1.4.0 checks either the
+Steam executable file's SHA-256, or, where it rebuilt the code in memory, the hashes of the rebuilt code sections. It does
+not hash the memory of the ordinary Steam build, so another program's change there is not noticed. Ask the loader:
 
 ```cpp
 HMODULE host = GetModuleHandleW(L"ChaoGarage.dll");

@@ -24,8 +24,8 @@ typedef HRESULT (__cdecl* SsasrModInitializeFn)(const SsasrHostApiV1*, const wch
 // Revert owned hooks and configuration; retain memory/DLLs until process exit.
 // A failed rollback aborts startup; never continue with a partial publication.
 typedef HRESULT (__cdecl* SsasrModRollbackFn)();
-// 1.4.0: ChaoGarage.dll exports this function. It returns TRUE when the loader checked, before any mod started, that the game's
-// code in memory is the Steam build's (the code every native patch of a mod is made for). A runtime that checks the game's
+// 1.4.0: ChaoGarage.dll exports this function. TRUE: before any mod started, the loader found the Steam build's code, by the
+// executable file's SHA-256 or by the hashes of the code sections it rebuilt in memory. A runtime that checks the game's
 // executable file itself can accept the game when the file check fails but this returns TRUE. Older loaders lack the export.
 #define CHAOGARAGE_STEAM_GAME_CODE_NAME "ChaoGarageSteamGameCode"
 typedef BOOL (__cdecl* ChaoGarageSteamGameCodeFn)();
