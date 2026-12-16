@@ -2,3 +2,5 @@ LIBRARY SsasrModsHost
 EXPORTS
     SsasrModsHostInitialize
     ChaoGarageGetLoaderInfo
+    ChaoGarageSteamGameCode
+    ChaoGarageGetModStates

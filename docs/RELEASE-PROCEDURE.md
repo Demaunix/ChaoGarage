@@ -24,7 +24,7 @@ pwsh -File tools\package.ps1                            # -> out\release\
 ## 3. Check the result
 
 * Build the same commit a second time in another folder; both DLLs must be byte-identical to the first build.
-* `dumpbin /headers /exports /imports`: machine x86; `ChaoGarage.dll` exports `SsasrModsHostInitialize`, `ChaoGarageGetLoaderInfo`, `ChaoGarageVirtualCounters`; `dinput8.dll` exports the six DirectInput names (ordinals 1–6) and imports only `kernel32` and `bcrypt`.
+* `dumpbin /headers /exports /imports`: machine x86; `ChaoGarage.dll` exports `SsasrModsHostInitialize`, `ChaoGarageGetLoaderInfo`, `ChaoGarageVirtualCounters` and, from 1.4.0, `ChaoGarageSteamGameCode` and `ChaoGarageGetModStates`; `dinput8.dll` exports the six DirectInput names (ordinals 1–6) and imports only `kernel32` and `bcrypt`.
 * No personal paths, user names or debug-file paths in either DLL (`package.ps1` scans for them) or in any file of the source ZIP.
 * Independent code review of the changes since the last release.
 * If possible, start the real game with the new pair, once with no mods and once with the mods you test, and record what you observed in the release notes. Say plainly if this was not done.

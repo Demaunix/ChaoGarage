@@ -20,6 +20,7 @@ inline const char* const kCapabilities[] = {
     "rtsc-merge-shared",            // 1.3.0: several mods may seed the same shader cache (rtsc_merge groups of one path)
     "pending-mod-updates",          // 1.3.0: a mod's staged update (mods-updates\staged\<folder> + .ready) is put in place at start
     "startup-order-metal-core-first", // 1.3.1: a mod carrying the Metal Sonic core (runtime\MetalSonicMod.dll) starts before the other mods, after "metal-sonic"
+    "mod-states-export",            // 1.4.0: ChaoGarageGetModStates lists every mod folder of this start and what the loader did with it
     nullptr};
 // Provided by earlier builds, not by this one. A mod that requires one of these was made for an earlier loader,
 // so the message points to the mod's page rather than to a loader update.

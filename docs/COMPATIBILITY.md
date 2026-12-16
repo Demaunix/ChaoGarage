@@ -52,6 +52,8 @@ After the checks above, the loader verifies each mod's files as before (except f
 
 All mods started so far are rolled back (their `SsasrModRollback` is called, newest first, and the file functions are restored) and the game starts without mods. If a rollback fails, the game start is stopped, after a message, to protect your files.
 
+From 1.4.0, a mod whose own start-up code reports an error (*reported an error while starting*) is **skipped alone**: its `SsasrModRollback` is called, its files are taken out of the combined game files (the other mods' files are put together again without it, before the game has read any), the other mods start, and one message (title *ChaoGarage &lt;version&gt; - a mod was not started*) names it. The old rule above (every mod off) still applies when skipping alone is not safe, and the log says why: it was the only mod, the game's start-up had already moved on, a combined game archive had already been opened through the loader, or the other mods' files could not be put together again. A mod that can't undo its own changes still stops the start.
+
 ## 4. Who enforces what
 
 | Rule | Loader 1.1.0 (at start) | Manager (before applying) | Checker (`AllStarsModCheck`) |

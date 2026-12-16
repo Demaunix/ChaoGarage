@@ -26,6 +26,11 @@ function Run([string]$name, [string]$exe, [string[]]$arguments) {
 }
 Run 'vectors (native reader)' (Join-Path $Out 'test_compat.exe') @($vectors)
 Run 'proxy policy and forwarding' (Join-Path $Out 'test_policy.exe') @()
+# The recipe file itself is checked against a real executable of the other PC build only when CHAOGARAGE_ALT_EXE names one (not shipped).
+# Likewise the FOV fix's pre-step and HUD files: CHAOGARAGE_ALT_FOV_EXE, CHAOGARAGE_FOV_HUD_V1, CHAOGARAGE_FOV_HUD_V2 (set all four for a release run).
+$layoutArgs = @((Join-Path $root 'src\proxy\layout_alt.bin'))
+if ($env:CHAOGARAGE_ALT_EXE) { $layoutArgs += $env:CHAOGARAGE_ALT_EXE }
+Run 'proxy layout recipe' (Join-Path $Out 'test_layout.exe') $layoutArgs
 $pairs = Join-Path $Work 'pairs'
 if (Test-Path -LiteralPath $pairs) { Remove-Item -LiteralPath $pairs -Recurse -Force }
 foreach ($c in @(@('match', 'ChaoGarage.dll'), @('older', 'fixture_legacy_host.dll'), @('other-release', 'fixture_other_release_host.dll'), @('invalid-info', 'fixture_bad_info_host.dll'), @('not-a-loader', 'fixture_inert_host.dll'), @('missing', ''))) {

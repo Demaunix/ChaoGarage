@@ -2,6 +2,8 @@
 
 When ChaoGarage refuses to start mods it shows **one** message (title *ChaoGarage &lt;version&gt; - mods were not started*) and the game starts without mods. Press **Ctrl+C** on the message to copy its text. The same text is in `mods\SsasrMods.log` in the game folder. Nothing is downloaded or opened by the loader.
 
+From 1.4.0, when one mod's own start-up code reports an error, only that mod is left out: the message is titled *ChaoGarage &lt;version&gt; - a mod was not started*, names the mod, and the game starts with the other mods.
+
 ## The messages
 
 | The message says | Cause | What to do |
@@ -9,7 +11,8 @@ When ChaoGarage refuses to start mods it shows **one** message (title *ChaoGarag
 | **ChaoGarage.dll and dinput8.dll are from different releases** | one of the two files was replaced, or a mod ZIP put an old copy of one of them | copy **both** files from the [latest release](https://github.com/Demaunix/ChaoGarage/releases/latest) |
 | **There are mods in the mods folder, but ChaoGarage.dll is not next to the game's executable** | `dinput8.dll` is there, `ChaoGarage.dll` is not | copy both files again |
 | **ChaoGarage.dll could not be loaded (Windows error …)** | the file is damaged, blocked, or not the 32-bit loader | download and copy both files again; check that antivirus did not quarantine it |
-| **This game executable is not the version ChaoGarage supports** | not the Steam PC release, or a changed executable (for example a large-address patch) | restore the original executable (Steam → Properties → Installed Files → Verify integrity). A loader update does not change this |
+| **This copy of the game could not be prepared for the mods (its code did not check out)** | the game's code in memory is not what ChaoGarage expects; nothing in the game was changed | restore the original executable and start the game again; if it stays, please report it with `mods\SsasrMods.log` |
+| **This game executable is not a version ChaoGarage supports** | a changed executable (for example a large-address patch) or a version ChaoGarage does not know | on Steam, restore the original executable (Steam → Properties → Installed Files → Verify integrity). A loader update does not change this |
 | **Mod "…" needs a newer ChaoGarage loader** | the mod declared a loader feature, interface or format this release does not have | install the newest ChaoGarage release (both files) |
 | **Mod "…" was made for a different ChaoGarage loader build** | the mod accepts only specific loader files, or needs something earlier builds had | look for an updated version of the mod (the message shows its page if the mod names one) |
 | **Mod "…" has a description file (allstars-mod.json) that the loader cannot use** | the file is damaged or not in the format the loader reads | reinstall the mod from its page or ask its author. Do not edit or delete the file to get past the message: it may hold a requirement. To play without the mod, move its folder out of `mods` |

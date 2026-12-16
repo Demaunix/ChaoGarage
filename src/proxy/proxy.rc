@@ -1,6 +1,11 @@
 #include <winver.h>
 #include "chaogarage_release.h"
 
+/* The other PC build's layout recipe (layout_recipe.h). */
+CHAOGARAGE_LAYOUT RCDATA "layout_alt.bin"
+/* The same build with a widely used FOV fix: its changes undone first (fov_fix.h). */
+CHAOGARAGE_LAYOUT_FOV RCDATA "layout_alt_fov.bin"
+
 VS_VERSION_INFO VERSIONINFO
  FILEVERSION CHAOGARAGE_VERSION_RC
  PRODUCTVERSION CHAOGARAGE_VERSION_RC

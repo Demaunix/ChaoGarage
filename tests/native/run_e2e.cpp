@@ -137,7 +137,7 @@ static void AddMod(const std::wstring& game, const Mod& m) {
     if (!m.behavior.empty()) Put(dir + L"\\behavior.txt", m.behavior);
 }
 
-struct Result { bool ran = false, layout = false; long hr = 0, hr2 = 0; std::vector<std::pair<std::string, std::string>> dialogs; std::vector<std::string> slots, runtimes, caps; std::string release; };
+struct Result { bool ran = false, layout = false; long hr = 0, hr2 = 0; std::vector<std::pair<std::string, std::string>> dialogs; std::vector<std::string> slots, runtimes, caps; std::string release, steamCode, states; };
 static Result Run(const std::wstring& game, const wchar_t* mode, const std::wstring& extra = L"") {
     Result r;
     auto result = game + L"\\result.json";
@@ -159,6 +159,8 @@ static Result Run(const std::wstring& game, const wchar_t* mode, const std::wstr
     for (auto& d : j.at("dialogs").list()) r.dialogs.push_back({d.at("title").str(), d.at("text").str()});
     for (auto& s : j.at("slots").list()) r.slots.push_back(s.str());
     for (auto& s : j.at("loaded_runtimes").list()) r.runtimes.push_back(s.str());
+    if (j.has("steam_code")) r.steamCode = j.at("steam_code").str();
+    if (j.has("mod_states")) r.states = j.at("mod_states").str();
     if (j.has("info_release")) { r.release = j.at("info_release").str(); for (auto& c : j.at("info_capabilities").list()) r.caps.push_back(c.str()); }
     return r;
 }
@@ -172,6 +174,10 @@ static std::string Entry(const std::string& text, const std::string& who) {
 }
 static const long kWarned = (long)0x8004A010, kStop = (long)0x8004A001;
 static const std::string kUrl = "https://github.com/Demaunix/ChaoGarage/releases/latest", kTitle = "ChaoGarage " CHAOGARAGE_RELEASE_A " - mods were not started";
+static const std::string kSkipTitle1 = "ChaoGarage " CHAOGARAGE_RELEASE_A " - a mod was not started", kSkipTitleN = "ChaoGarage " CHAOGARAGE_RELEASE_A " - some mods were not started";
+// 1.4.0: the one message of a start in which mods refused and were skipped alone (the other mods run).
+static std::string OneSkipDialog(const Result& r, const std::string& title) { Check(r.dialogs.size() == 1, "exactly one message, got " + std::to_string(r.dialogs.size())); if (r.dialogs.empty()) return {};
+    Check(r.dialogs[0].first == title, "skip message title: " + r.dialogs[0].first); return r.dialogs[0].second; }
 static void OneDialog(const Result& r) { Check(r.dialogs.size() == 1, "exactly one warning, got " + std::to_string(r.dialogs.size())); if (!r.dialogs.empty()) Check(r.dialogs[0].first == kTitle, "warning title: " + r.dialogs[0].first); }
 static void NothingStarted(const Result& r, const std::wstring& game) {
     Check(AllSlots(r, "original"), "no file function replaced");
@@ -194,7 +200,9 @@ int wmain(int argc, wchar_t** argv) {
         { auto g = NewGame("e01-empty-mods"); auto r = Run(g, L"v2");
           Check(r.hr == S_FALSE && r.dialogs.empty() && AllSlots(r, "original") && r.runtimes.empty(), "empty mods folder: S_FALSE, silent, nothing changed");
           Check(r.release == CHAOGARAGE_RELEASE_A && r.caps == selfCaps, "ChaoGarageGetLoaderInfo: this release and exactly the vector capabilities");
-          Check(Has(Get(g + L"\\mods\\SsasrMods.log"), "Summary: no ChaoGarage mods to start.\r\n"), "summary (1.3.2): nothing to start"); }
+          Check(Has(Get(g + L"\\mods\\SsasrMods.log"), "Summary: no ChaoGarage mods to start.\r\n"), "summary (1.3.2): nothing to start");
+          Check(r.states == "null", "ChaoGarageGetModStates (1.4.0): NULL when no mod starts, got " + r.states);
+          Check(std::find(r.caps.begin(), r.caps.end(), "mod-states-export") != r.caps.end(), "the capability mod-states-export is listed"); }
         { auto g = NewGame("e02-no-mods-folder", false); auto r = Run(g, L"v2"); Check(r.hr == S_FALSE && r.dialogs.empty(), "no mods folder: S_FALSE, silent"); }
         { auto g = NewGame("e03-legacy-mod"); auto a = M(L"Alpha", "alpha"); a.copyGroup = true; AddMod(g, a); auto r = Run(g, L"v2");
           Check(r.hr == S_OK && r.dialogs.empty(), "legacy mod without description starts silently");
@@ -235,18 +243,70 @@ int wmain(int argc, wchar_t** argv) {
           auto r = Run(g, L"v2"); Check(r.hr == kWarned, "refused"); OneDialog(r); auto t = r.dialogs.empty() ? std::string() : r.dialogs[0].second;
           Check(Has(t, "has files that are missing or do not match") && Has(t, "Required file hash mismatch") && Has(t, "Updating the loader does not fix this") && !Has(t, kUrl), "damaged files: reinstall advice, no loader update promise");
           NothingStarted(r, g); }
+        // 1.4.0: a mod whose start-up code refuses is skipped alone: its own rollback is called, its files are taken out,
+        // one message names it, and the other mods start. The old rule (every mod off) stays where skipping alone is not safe.
         { auto g = NewGame("e09-init-failure"); AddMod(g, M(L"Alpha", "alpha")); auto b = M(L"Beta", "beta"); b.behavior = "fail"; AddMod(g, b);
-          auto r = Run(g, L"v2"); Check(r.hr == kWarned, "refused"); OneDialog(r); auto t = r.dialogs.empty() ? std::string() : r.dialogs[0].second;
-          Check(Has(t, "Mod \"Beta\" reported an error while starting.") && Has(t, "0x80004005") && Has(t, "not known to be a version problem") && !Has(t, kUrl), "runtime failure is not presented as a version problem");
-          // as in 1.0: a runtime counts as started once its initialization was called, so the failing one is rolled back too, then the earlier one
-          Check(Get(g + L"\\calls.log") == "init Alpha\ninit Beta\nrollback Beta\nrollback Alpha\n", "runtimes rolled back in reverse order, including the one that failed");
-          Check(AllSlots(r, "original"), "file functions restored after the failure"); }
-        { auto g = NewGame("e10-rollback-failure"); auto a = M(L"Alpha", "alpha"); a.behavior = "rollback-fails"; AddMod(g, a); auto b = M(L"Beta", "beta"); b.behavior = "fail"; AddMod(g, b);
+          auto r = Run(g, L"v2"); Check(r.hr == S_OK, "one refusing mod: skipped alone, the start goes on (S_OK)"); auto t = OneSkipDialog(r, kSkipTitle1);
+          Check(Has(t, "The game starts with the other mods.") && Has(t, "Mod \"Beta\" reported an error while starting.") && Has(t, "0x80004005") && Has(t, "not known to be a version problem") && !Has(t, kUrl) && !Has(t, "Alpha") && !Has(t, "without mods"),
+                "the message names the refusing mod only, says the others start, and is not a version problem");
+          Check(Get(g + L"\\calls.log") == "init Alpha\ninit Beta\nrollback Beta\n", "only the refusing mod is rolled back (its own changes undone); the other mod keeps running");
+          Check(r.states == "finished=1;Alpha:alpha=2;Beta:beta=3", "ChaoGarageGetModStates: Alpha started, Beta skipped after an error, the start finished; got " + r.states);
+          Check(Get(g + L"\\states-seen.log") == "Alpha sees finished=0;Alpha:alpha=1;Beta:beta=1\nBeta sees finished=0;Alpha:alpha=2;Beta:beta=1\n",
+                "while starting, each mod sees itself still planned, the mods before it started, the start not finished; got " + Get(g + L"\\states-seen.log"));
+          Check(AllSlots(r, "hooked") && r.runtimes.size() == 2, "the file functions stay published for the running mod");
+          auto log = Get(g + L"\\mods\\SsasrMods.log");
+          Check(Has(log, "Mod \"Beta\" reported an error while starting; it was skipped alone") && Has(log, "READY: ChaoGarage"), "the log says it was skipped alone, then READY");
+          Check(Has(log, "Summary: 1 mod started, 1 mod skipped after an error. Start order:") && Has(log, "  Started: Mod \"Alpha\", version 1.0.0.") &&
+                Has(log, "  Skipped: Mod \"Beta\" reported an error while starting. Its start-up code returned error 0x80004005. It was skipped alone (its changes were undone; the other mods started)."), "the summary lists the started mod and the skipped one"); }
+        { auto g = NewGame("e09b-only-mod-fails"); auto a = M(L"Alpha", "alpha"); a.behavior = "fail"; AddMod(g, a);
+          auto r = Run(g, L"v2"); Check(r.hr == kWarned, "the only mod refuses: the old rule (the game starts without mods)"); OneDialog(r);
+          Check(!r.dialogs.empty() && Has(r.dialogs[0].second, "The game will start without mods.") && Has(r.dialogs[0].second, "Mod \"Alpha\" reported an error while starting."), "the usual message");
+          Check(Get(g + L"\\calls.log") == "init Alpha\nrollback Alpha\n" && AllSlots(r, "original"), "rolled back once, file functions restored");
+          Check(r.states == "finished=1;Alpha:alpha=6", "ChaoGarageGetModStates: every mod off, the start over; got " + r.states);
+          Check(Has(Get(g + L"\\mods\\SsasrMods.log"), "Mod \"Alpha\" could not be skipped alone (it was the only mod); every mod is switched off as before."), "the log says why the old rule"); }
+        { auto g = NewGame("e09c-metal-first-fails"); AddMod(g, M(L"Alpha", "alpha")); auto z = M(L"Zeta", "metal-sonic"); z.behavior = "fail"; AddMod(g, z);
+          auto r = Run(g, L"v2"); Check(r.hr == S_OK, "metal-sonic (started first) refuses: skipped alone"); OneSkipDialog(r, kSkipTitle1);
+          Check(Get(g + L"\\calls.log") == "init Zeta\nrollback Zeta\ninit Alpha\n", "its changes undone before the next mod starts; the next mod starts as usual"); }
+        { auto g = NewGame("e09d-two-of-three-fail"); auto a = M(L"Alpha", "alpha"); a.behavior = "fail"; AddMod(g, a); AddMod(g, M(L"Beta", "beta")); auto c = M(L"Gamma", "gamma"); c.behavior = "fail"; AddMod(g, c);
+          auto r = Run(g, L"v2"); Check(r.hr == S_OK, "two refusing mods: each skipped alone"); auto t = OneSkipDialog(r, kSkipTitleN);
+          Check(Has(t, "Mod \"Alpha\" reported an error") && Has(t, "Mod \"Gamma\" reported an error") && !Has(t, "\"Beta\""), "one message names both, not the running mod");
+          Check(Get(g + L"\\calls.log") == "init Alpha\nrollback Alpha\ninit Beta\ninit Gamma\nrollback Gamma\n", "each refusing mod rolled back alone");
+          Check(Has(Get(g + L"\\mods\\SsasrMods.log"), "Summary: 1 mod started, 2 mods skipped after an error. Start order:"), "summary counts"); }
+        { auto g = NewGame("e09e-all-fail"); auto a = M(L"Alpha", "alpha"); a.behavior = "fail"; AddMod(g, a); auto b = M(L"Beta", "beta"); b.behavior = "fail"; AddMod(g, b);
+          auto r = Run(g, L"v2"); Check(r.hr == kWarned, "every mod refuses: the game starts without mods"); OneDialog(r);
+          auto t = r.dialogs.empty() ? std::string() : r.dialogs[0].second;
+          Check(Has(t, "The game will start without mods.") && Has(t, "Mod \"Alpha\" reported an error") && Has(t, "Mod \"Beta\" reported an error"), "one message names both");
+          Check(Get(g + L"\\calls.log") == "init Alpha\nrollback Alpha\ninit Beta\nrollback Beta\n" && AllSlots(r, "original"), "each rolled back once, file functions restored");
+          Check(Has(Get(g + L"\\mods\\SsasrMods.log"), "Summary: no mods were started (the game runs without mods) because of 2 problems:"), "summary: both problems"); }
+        { auto g = NewGame("e09f-gate-expired"); AddMod(g, M(L"Alpha", "alpha")); auto b = M(L"Beta", "beta"); b.behavior = "fail-expire-gate"; AddMod(g, b);
+          auto r = Run(g, L"v2"); Check(r.hr == kWarned, "the game's start-up moved on: the old rule"); OneDialog(r);
+          Check(Get(g + L"\\calls.log") == "init Alpha\ninit Beta\nrollback Beta\nrollback Alpha\n" && AllSlots(r, "original"), "every mod rolled back, newest first, file functions restored");
+          Check(Has(Get(g + L"\\mods\\SsasrMods.log"), "Mod \"Beta\" could not be skipped alone (the game's start-up moved on); every mod is switched off as before."), "the log says why"); }
+        { auto g = NewGame("e09g-rebuild-fails"); auto a = M(L"Alpha", "alpha"); a.copyGroup = true; AddMod(g, a); auto b = M(L"Beta", "beta"); b.behavior = "fail-damage:Alpha"; AddMod(g, b);
+          auto r = Run(g, L"v2"); Check(r.hr == kWarned, "the other mods' files can't be put together again: the old rule"); OneDialog(r);
+          Check(Get(g + L"\\calls.log") == "init Alpha\ninit Beta\nrollback Beta\nrollback Alpha\n" && AllSlots(r, "original"), "every mod rolled back once, file functions restored");
+          Check(Has(Get(g + L"\\mods\\SsasrMods.log"), "Mod \"Beta\" could not be skipped alone (its files could not be taken out of the game files:"), "the log says why"); }
+        { auto g = NewGame("e09h-skip-then-all-off"); AddMod(g, M(L"Alpha", "alpha")); auto b = M(L"Beta", "beta"); b.behavior = "fail"; AddMod(g, b); auto c = M(L"Gamma", "gamma"); c.behavior = "fail-expire-gate"; AddMod(g, c);
+          auto r = Run(g, L"v2"); Check(r.hr == kWarned, "a mod skipped alone, then a later failure that can't be skipped: every mod off"); OneDialog(r); auto t = r.dialogs.empty() ? std::string() : r.dialogs[0].second;
+          Check(Has(t, "The game will start without mods.") && Has(t, "Mod \"Beta\" reported an error") && Has(t, "Mod \"Gamma\" reported an error") && !Has(t, "\"Alpha\""), "one message names both refusing mods");
+          Check(Get(g + L"\\calls.log") == "init Alpha\ninit Beta\nrollback Beta\ninit Gamma\nrollback Gamma\nrollback Alpha\n", "the mod started before the skip keeps its started state: it is rolled back too, the skipped one not twice");
+          Check(AllSlots(r, "original"), "file functions restored");
+          Check(r.states == "finished=1;Alpha:alpha=6;Beta:beta=3;Gamma:gamma=6", "ChaoGarageGetModStates: the skipped one stays skipped, the rest all off; got " + r.states); }
+        // Metal Sonic skipped alone after the racer pack gave way to it: the log says the pack is off too
+        { auto g = NewGame("e09i-metal-skipped-pack-waits"); std::string original = "synthetic original file"; Dir(g + L"\\Resource"); Put(g + L"\\Resource\\shared.bin", original);
+          auto p = M(L"Pack", "five-racers"); p.fileGroupBase = Sha(original); AddMod(g, p); auto m = M(L"Metal", "metal-sonic"); m.fileGroupBase = Sha(original); m.behavior = "fail"; AddMod(g, m); AddMod(g, M(L"Alpha", "alpha"));
+          auto r = Run(g, L"v2"); Check(r.hr == S_OK && Get(g + L"\\calls.log") == "init Metal\nrollback Metal\ninit Alpha\n", "Metal Sonic skipped alone, the other mod runs"); OneSkipDialog(r, kSkipTitle1);
+          Check(Has(Get(g + L"\\mods\\SsasrMods.log"), "The racer pack was left out for the Metal Sonic mod, so it does not run this start either"), "the log says the pack is off too"); }
+        { auto g = NewGame("e10-rollback-failure"); auto a = M(L"Alpha", "alpha"); a.behavior = "rollback-fails"; AddMod(g, a); auto b = M(L"Beta", "beta"); b.behavior = "fail-expire-gate"; AddMod(g, b);
           auto r = Run(g, L"v2"); Check(r.hr == kStop, "rollback failure stops the start (0x8004A001)"); OneDialog(r); auto t = r.dialogs.empty() ? std::string() : r.dialogs[0].second;
           Check(Has(t, "The game start was stopped to protect your files.") && Has(t, "Mod \"Alpha\" could not undo its changes"), "stop explained, naming the mod whose rollback failed");
           auto log = Get(g + L"\\mods\\SsasrMods.log");
           Check(Has(log, "Summary: the game start was stopped to protect your files; no mods are running.") && Has(log, "  Failed: Mod \"Beta\" reported an error while starting.") &&
                 Has(log, "  Failed: Mod \"Alpha\" could not undo its changes") && !Has(log, "Not running") && !Has(log, "Refused:"), "summary (1.3.2): the stop, failures called failures, no not-running list"); }
+        { auto g = NewGame("e10b-skipped-mod-cannot-undo"); AddMod(g, M(L"Alpha", "alpha")); auto b = M(L"Beta", "beta"); b.behavior = "fail-rollback-fails"; AddMod(g, b);
+          auto r = Run(g, L"v2"); Check(r.hr == kStop, "the refusing mod can't undo its own changes: the start is stopped"); OneDialog(r); auto t = r.dialogs.empty() ? std::string() : r.dialogs[0].second;
+          Check(Has(t, "The game start was stopped to protect your files.") && Has(t, "Mod \"Beta\" could not undo its changes"), "stop explained, naming it");
+          Check(Get(g + L"\\calls.log") == "init Alpha\ninit Beta\nrollback Beta\nrollback Alpha\n" && AllSlots(r, "original"), "its rollback called once, then the others undone"); }
         { auto g = NewGame("e11-unrecoverable"); auto a = M(L"Alpha", "alpha"); a.behavior = "unrecoverable"; AddMod(g, a);
           auto r = Run(g, L"v2"); Check(r.hr == kStop, "a runtime's unrecoverable result stops the start"); OneDialog(r);
           Check(!r.dialogs.empty() && Has(r.dialogs[0].second, "The game start was stopped"), "stop explained"); }
@@ -336,6 +396,28 @@ int wmain(int argc, wchar_t** argv) {
         modHeaderCase("e20r-mod-after-vt", "\x0b[mod]\r\nschema=1\r\n[Main]\r\nID=odd\r\n");
         modHeaderCase("e20s-mod-after-nul", std::string("x=1\0[mod]\r\nschema=1\r\n[Main]\r\nID=odd\r\n", 34));
         modHeaderCase("e20t-mod-comment", "[mod ;both loaders]\r\nschema=1\r\n[Main]\r\nID=odd\r\n");
+        // 1.4.0: a racer pack (ID "five-racers") is left out alone, with a plain line, next to the Metal Sonic mod; otherwise it
+        // starts as before. The start-up file's flag 16 (the game's code was checked) is accepted, unknown flags are not.
+        {
+            const char* kMetalLine = "  Skipped: folder \"Pack\" (version 1.0.0): this racer pack and the Metal Sonic mod replace the same game files, so Metal Sonic runs";
+            { auto g = NewGame("e20z-pack-alone"); AddMod(g, M(L"Alpha", "alpha")); AddMod(g, M(L"Pack", "five-racers"));
+              auto r = Run(g, L"v2"); Check(r.hr == S_OK && r.dialogs.empty() && Get(g + L"\\calls.log") == "init Alpha\ninit Pack\n" && !Has(Get(g + L"\\mods\\SsasrMods.log"), "racer pack"),
+                                           "without Metal Sonic the pack starts as before");
+              Check(r.steamCode == "no", "without flag 16 the host says the game code was not checked"); }
+            { auto g = NewGame("e20za2-steam-code-flag"); AddMod(g, M(L"Alpha", "alpha")); AddMod(g, M(L"Beta", "beta"));
+              auto r = Run(g, L"v2-steam-code"); Check(r.hr == S_OK && r.dialogs.empty() && Get(g + L"\\calls.log") == "init Alpha\ninit Beta\n", "flag 16 (game code checked) changes nothing else");
+              Check(r.steamCode == "yes", "with flag 16 the host's ChaoGarageSteamGameCode export says the game code was checked"); }
+            { auto g = NewGame("e20zb8-unknown-flag-8"); AddMod(g, M(L"Alpha", "alpha")); auto r = Run(g, L"bad-flags-8");
+              Check(r.hr == E_INVALIDARG && r.dialogs.empty(), "flag 8 has no meaning and is rejected"); NothingStarted(r, g); }
+            { auto g = NewGame("e20zb-unknown-flag"); AddMod(g, M(L"Alpha", "alpha")); auto r = Run(g, L"bad-flags-32");
+              Check(r.hr == E_INVALIDARG && r.dialogs.empty(), "an unknown flag is still rejected"); NothingStarted(r, g); }
+            { auto g = NewGame("e20zc-pack-and-metal"); std::string original = "synthetic original file"; Dir(g + L"\\Resource"); Put(g + L"\\Resource\\shared.bin", original);
+              auto p = M(L"Pack", "five-racers"); p.fileGroupBase = Sha(original); AddMod(g, p); auto m = M(L"Metal", "metal-sonic"); m.fileGroupBase = Sha(original); AddMod(g, m);
+              auto r = Run(g, L"v2"); auto log = Get(g + L"\\mods\\SsasrMods.log");
+              Check(r.hr == S_OK && r.dialogs.empty() && Get(g + L"\\calls.log") == "init Metal\n", "the pack next to Metal Sonic (the same file): Metal Sonic runs alone, no refusal of every mod");
+              Check(Has(log, "Pack: the racer pack is not started (the Metal Sonic mod is installed)") && Has(log, kMetalLine) && !Has(log, "Two mods replace the same resource"), "the summary says why, no conflict");
+              Check(r.states == "finished=1;Metal:metal-sonic=2;Pack:five-racers=5", "ChaoGarageGetModStates: Metal Sonic started, the pack left out; got " + r.states); }
+        }
         { auto g = NewGame("e20o-summary-not-mods"); AddMod(g, M(L"Alpha", "alpha")); Dir(g + L"\\mods\\Empty"); Dir(g + L"\\mods\\Nested\\Inner"); Put(g + L"\\mods\\Nested\\Inner\\mod.ini", "[mod]\r\nschema=1\r\n"); Dir(g + L"\\mods\\.hidden");
           auto r = Run(g, L"v2"); auto log = Get(g + L"\\mods\\SsasrMods.log");
           Check(r.hr == S_OK && r.dialogs.empty() && Get(g + L"\\calls.log") == "init Alpha\n", "folders without a mod.ini change nothing");
@@ -418,6 +500,15 @@ int wmain(int argc, wchar_t** argv) {
         const std::string A20 = "alpha's twenty", B20 = "beta's twenty", AB20 = "alpha's and beta's twenty";
         { auto g = xgame("x01-different-members"); AddMod(g, xmod(L"Alpha", "alpha", {{0x10, "alpha's ten"}})); AddMod(g, xmod(L"Beta", "beta", {{0x30, "beta's thirty"}}));
           auto r = Run(g, L"v2"); started(g, r, composed({{0x10, "alpha's ten"}, {0x30, "beta's thirty"}}), "two mods, different members (as in 1.1.0)"); }
+        // 1.4.0: the skipped mod's members are taken out of the combined archive; the other mod's stay.
+        { auto g = xgame("x01-skip-alone-files"); AddMod(g, xmod(L"Alpha", "alpha", {{0x10, "alpha's ten"}})); auto b = xmod(L"Beta", "beta", {{0x30, "beta's thirty"}}); b.behavior = "fail"; AddMod(g, b);
+          auto r = Run(g, L"v2"); Check(r.hr == S_OK && AllSlots(r, "hooked"), "skipped alone: started"); OneSkipDialog(r, kSkipTitle1);
+          Check(Get(g + L"\\read-back.bin") == composed({{0x10, "alpha's ten"}}), "the game reads the archive without the skipped mod's member");
+          Check(Get(g + L"\\calls.log") == "init Alpha\ninit Beta\nrollback Beta\n", "only the refusing mod rolled back"); }
+        { auto g = xgame("x01-skip-after-game-read"); AddMod(g, xmod(L"Alpha", "alpha", {{0x10, "alpha's ten"}})); auto b = xmod(L"Beta", "beta", {{0x30, "beta's thirty"}}); b.behavior = "fail-after-game-read"; AddMod(g, b);
+          auto r = Run(g, L"v2"); Check(r.hr == kWarned && AllSlots(r, "original"), "a combined archive was already opened through the loader: the old rule"); OneDialog(r);
+          Check(Get(g + L"\\calls.log") == "init Alpha\ninit Beta\ngame-read ok\nrollback Beta\nrollback Alpha\n", "every mod rolled back");
+          Check(Has(Get(g + L"\\mods\\SsasrMods.log"), "Mod \"Beta\" could not be skipped alone (a combined game archive was already opened); every mod is switched off as before."), "the log says why"); }
         // 1.3.2: an original archive is hashed once per start however many mods name it, and remembered across starts.
         { auto g = xgame("x01b-archive-check-once"); AddMod(g, xmod(L"Alpha", "alpha", {{0x10, "alpha's ten"}})); AddMod(g, xmod(L"Beta", "beta", {{0x30, "beta's thirty"}}));
           auto lastLine = [&]() { auto log = Get(g + L"\\mods\\SsasrMods.log"); auto at = log.rfind("Original archives: "); if (at == std::string::npos) return std::string(); auto e = log.find('\n', at); return log.substr(at, e == std::string::npos ? e : e - at); };

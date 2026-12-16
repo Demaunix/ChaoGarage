@@ -31,8 +31,10 @@ function Build-TestDll([string]$name, [string[]]$sources, [string]$def, [string[
 Build-Exe 'test_compat' @('tests\native\test_compat.cpp') @('kernel32.lib', 'bcrypt.lib')
 # test_policy and test_host_pair compile the proxy sources the way the proxy is built (no UNICODE defines)
 $ccSaved = $cc; $cc = @('/nologo', '/std:c++17', '/EHsc', '/O2', '/MT', '/GS', '/W4', '/WX', '/Brepro', '/c')
-Build-Exe 'test_policy' @('tests\native\test_policy.cpp', 'src\proxy\bootstrap_policy.cpp') @('kernel32.lib', 'bcrypt.lib')
-Build-Exe 'test_host_pair' @('tests\native\test_host_pair.cpp', 'src\proxy\bootstrap_policy.cpp') @('kernel32.lib', 'bcrypt.lib')
+Build-Exe 'test_policy' @('tests\native\test_policy.cpp', 'src\proxy\bootstrap_policy.cpp', 'src\proxy\layout_recipe.cpp', 'src\proxy\fov_fix.cpp') @('kernel32.lib', 'bcrypt.lib')
+Build-Exe 'test_host_pair' @('tests\native\test_host_pair.cpp', 'src\proxy\bootstrap_policy.cpp', 'src\proxy\layout_recipe.cpp', 'src\proxy\fov_fix.cpp') @('kernel32.lib', 'bcrypt.lib')
+# The layout recipe engine for the other PC build: synthetic cases always; the shipped recipe against a real executable of the other PC build when one is given
+Build-Exe 'test_layout' @('tests\native\test_layout.cpp', 'src\proxy\layout_recipe.cpp', 'src\proxy\fov_fix.cpp') @('kernel32.lib', 'bcrypt.lib')
 $cc = $ccSaved
 Build-Exe 'test_cleanup' @('tests\native\test_cleanup.cpp') @('kernel32.lib', 'bcrypt.lib')
 # 1.3.2: the original-archive check (hashed once, remembered across starts)

@@ -32,6 +32,26 @@ struct SeenMod{std::wstring label,version;};
 std::vector<SeenMod>seenMods;
 std::vector<LegacyCache>legacyCaches;
 std::set<std::wstring>usedMemberCache;   // 1.3.0: the member cache entries this start uses
+// 1.4.0: mods whose start-up code refused and that were skipped alone, in the words of the message.
+std::vector<msg::Entry>skippedAlone;
+std::vector<msg::Entry>withSkipped(std::vector<msg::Entry>entries){entries.insert(entries.begin(),skippedAlone.begin(),skippedAlone.end());return entries;}
+// 1.4.0: the racer pack was left out because the Metal Sonic mod is installed (checkMods); said again if Metal Sonic is then skipped.
+bool packWaitsForMetal=false;
+// 1.4.0: what ChaoGarageGetModStates returns (mod_api.h). Rows are collected while the folders are checked, published once
+// (sorted, never moved again) before the first mod starts; only their state changes afterwards, on the initializing thread.
+struct StateRow{std::wstring dir,folder;std::string id;uint32_t state;};
+std::vector<StateRow>stateRows;
+std::vector<ChaoGarageModStateV1>stateTable;
+ChaoGarageModStatesV1 stateInfo{sizeof(ChaoGarageModStatesV1),CHAOGARAGE_MOD_STATES_V1,0,0,nullptr};
+volatile LONG statesPublished=0;
+void noteState(const std::wstring&dir,const std::wstring&folder,const std::string&id,uint32_t state){stateRows.push_back({dir,folder,id,state});}
+void publishStates(){std::stable_sort(stateRows.begin(),stateRows.end(),[](const StateRow&a,const StateRow&b){return fold(a.folder)<fold(b.folder);});
+    stateTable.clear();for(auto&r:stateRows)stateTable.push_back({r.folder.c_str(),r.id.c_str(),r.state});
+    stateInfo.count=(uint32_t)stateTable.size();stateInfo.mods=stateTable.empty()?nullptr:stateTable.data();InterlockedExchange(&statesPublished,1);}
+// The start ended without READY (every mod switched off, or the start stopped): no PLANNED or STARTED row runs; the table is final.
+void statesAllOff(){for(size_t i=0;i<stateRows.size()&&i<stateTable.size();++i)if(stateRows[i].state==CHAOGARAGE_MOD_PLANNED||stateRows[i].state==CHAOGARAGE_MOD_STARTED){stateRows[i].state=CHAOGARAGE_MOD_ALL_OFF;stateTable[i].state=CHAOGARAGE_MOD_ALL_OFF;}
+    InterlockedExchange(&stateInfo.finished,1);}
+void setState(const std::wstring&dir,uint32_t state){for(size_t i=0;i<stateRows.size()&&i<stateTable.size();++i)if(fold(stateRows[i].dir)==fold(dir)){stateRows[i].state=state;stateTable[i].state=state;}}
 
 const ChaoGarageLoaderInfoV1 kInfo{sizeof(ChaoGarageLoaderInfoV1),CHAOGARAGE_LOADER_INFO_V1,CHAOGARAGE_RELEASE_W,SSASR_BOOTSTRAP_ABI_V2,
     SSASR_HOST_ABI_V1,1,1,kCapabilities,CHAOGARAGE_RELEASES_URL_W};
@@ -75,8 +95,8 @@ std::wstring iniText(const std::wstring&path){
     return {};}
 // Spaces, tabs and every other control character (Windows' ini reader skips them too) off both ends.
 std::wstring trimmedText(const std::wstring&s){size_t a=0,e=s.size();while(a<e&&s[a]<=L' ')++a;while(e>a&&s[e-1]<=L' ')--e;return s.substr(a,e-a);}
-// 1.3.2: a mod.ini with no [mod] section but a [Main] section with an ID= is another mod loader's format (for example the ASR Mod
-// Manager's): that folder is skipped with one log line instead of refusing every mod. Read as text (iniText), the way Windows reads
+// 1.3.2: a mod.ini with no [mod] section but a [Main] section with an ID= is another mod loader's
+// format: that folder is skipped with one log line instead of refusing every mod. Read as text (iniText), the way Windows reads
 // an ini: [section] lines, key=value lines, names in any case, the first [Main] section and the first of a repeated key, one pair of
 // enclosing quotes removed from a value; CR, LF and NUL end a line. Fail-closed both ways: Windows' own reader is asked whether a
 // [mod] section has entries, and any line this reader takes for a [mod] header (also "[mod" with no "]", or "[mod" followed by a
@@ -124,8 +144,10 @@ void summary(const std::vector<msg::Entry>&problems,bool stopped){try{
     std::vector<std::wstring>lines;
     if(problems.empty()){
         if(mods.empty())lines.push_back(L"Summary: no ChaoGarage mods to start"+(skippedFolders.empty()?std::wstring(L"."):L"; "+counted(skippedFolders.size(),L"folder")+L" skipped."));
-        else{lines.push_back(L"Summary: "+counted(mods.size(),L"mod")+L" started"+(skippedFolders.empty()?std::wstring():L", "+counted(skippedFolders.size(),L"folder")+L" skipped")+L". Start order:");
-            for(auto&m:mods)lines.push_back(L"  Started: "+withVersion(m.label,m.version)+L".");}
+        else{lines.push_back(L"Summary: "+counted(mods.size(),L"mod")+L" started"+(skippedAlone.empty()?std::wstring():L", "+counted(skippedAlone.size(),L"mod")+L" skipped after an error")+
+                (skippedFolders.empty()?std::wstring():L", "+counted(skippedFolders.size(),L"folder")+L" skipped")+L". Start order:");
+            for(auto&m:mods)lines.push_back(L"  Started: "+withVersion(m.label,m.version)+L".");
+            for(auto&e:skippedAlone)lines.push_back(L"  Skipped: "+e.who+L" "+msg::headline(e.cat)+(e.detail.empty()?std::wstring():L" "+e.detail)+L" It was skipped alone (its changes were undone; the other mods started). What to do: "+msg::action(e));}
     }else{
         lines.push_back(stopped?L"Summary: the game start was stopped to protect your files; no mods are running.":L"Summary: no mods were started (the game runs without mods) because of "+counted(problems.size(),L"problem")+L":");
         // "Refused": a mod turned down by the checks before anything started; "Failed": a mod whose code could not load, start or undo
@@ -238,6 +260,19 @@ std::vector<Candidate> checkMods(const SsasrBootstrapV1*b){
         seenMods.push_back({c.label,c.version});
         list.push_back(std::move(c));
     }
+    // 1.4.0: a racer pack (mod ID "five-racers") is left out alone, with a plain line, next to the Metal Sonic mod ("metal-sonic")
+    // instead of every mod stopping: both replace the same game files, and Metal Sonic runs.
+    if(std::any_of(list.begin(),list.end(),[](const Candidate&c){return c.id=="metal-sonic";}))for(auto i=list.begin();i!=list.end();){
+        if(i->id!="five-racers"){++i;continue;}
+        packWaitsForMetal=true;
+        const std::wstring what=i->version.empty()?std::wstring():L" (version "+msg::clean(i->version,32)+L")";
+        log(msg::clean(i->folder+L": the racer pack is not started (the Metal Sonic mod is installed)",2000).c_str());
+        skippedFolders.push_back(L"Skipped: folder \""+msg::clean(i->folder,100)+L"\""+what+L": this racer pack and the Metal Sonic mod replace the same game files, so Metal Sonic runs and the pack waits; remove the Metal Sonic mod folder to use the pack instead.");
+        // (seenMods got one entry per candidate, in the same order: drop exactly this one, never another mod with the same label)
+        const size_t at=(size_t)(i-list.begin()),back=list.size()-at;
+        if(seenMods.size()>=back)seenMods.erase(seenMods.end()-(std::ptrdiff_t)back);
+        noteState(i->dir,i->folder,i->id,CHAOGARAGE_MOD_LEFT_OUT);
+        i=list.erase(i);}
     compat::Self self{SSASR_HOST_ABI_V1,1,1,kCapabilities,CHAOGARAGE_RELEASE_A,kRetiredCapabilities};
     std::string hostSha,proxySha;bool hostRead=false,proxyRead=false;
     auto host=[&]{if(!hostRead){hostSha=selfSha();hostRead=true;}return hostSha;};
@@ -296,6 +331,41 @@ void discover(const std::vector<Candidate>&list){auto root=modsRoot();std::set<s
     // Members two mods change that were combined (a variant, or an optional change that gave way): one log line each.
     for(auto&item:redirects)if(auto&r=item.second;r.archive)for(auto&note:r.archive->notes){auto file=r.logical.size()>gameRoot.size()+1?r.logical.substr(gameRoot.size()+1):r.logical;log(msg::clean(file+L", "+msg::wide(note),2000).c_str());}
 }
+// 1.4.0: mods[k]'s start-up code refused. Skip that mod alone when it is safe: the game's start-up has not moved on
+// and no combined game archive was opened through the loader yet (so the game has read nothing that would change), its own rollback undid
+// its changes, and the other mods' files could be put together again without it, in the same start order. Then it is removed
+// from `mods` and `checked`, and the start goes on with the next mod. Skip::No: the old rule (every mod off) is used, as before;
+// Skip::Stop: its changes could not be undone, the start was stopped (the message is shown here).
+enum class Skip{Done,No,Stop};
+Skip skipAlone(size_t k,std::vector<Candidate>&checked,const SsasrBootstrapV1*b,const msg::Entry&entry){
+    const std::wstring label=mods[k].label,dir=mods[k].dir,id=mods[k].id;
+    auto oldRule=[&](const std::wstring&why){log(msg::clean(label+L" could not be skipped alone ("+why+L"); every mod is switched off as before.",2000).c_str());return Skip::No;};
+    if(mods.size()<2)return oldRule(L"it was the only mod");
+    if(!(b->initialization_is_active()&&GetCurrentThreadId()==b->initializing_thread_id))return oldRule(L"the game's start-up moved on");
+    if(InterlockedCompareExchange(&virtual_io::counters.opens,0,0)!=0)return oldRule(L"a combined game archive was already opened");
+    // Its own changes, as when every mod is switched off (its rollback is called once: it counts as started from its initialization on).
+    mods[k].started=false;
+    if(FAILED(mods[k].rollback())){std::wstring failed;undo(failed);log(L"FATAL: a mod's rollback failed; game startup must stop.");
+        warn(withSkipped({entry,{Cat::RollbackFailed,label,L"After the problem above, its changes could not be undone."}}),true);return Skip::Stop;}
+    // Its files: every remaining mod's files are put together again, exactly as at the first preparation, without it.
+    std::vector<Candidate>rest;for(auto&c:checked)if(c.dir!=dir)rest.push_back(c);
+    auto savedRedirects=std::move(redirects);auto savedMods=std::move(mods);auto savedCaches=std::move(legacyCaches);const auto savedUsed=usedMemberCache;
+    redirects.clear();mods.clear();legacyCaches.clear();
+    try{log(msg::clean(label+L": its files are taken out of the game files; the other mods' files are put together again.",2000).c_str());
+        discover(rest);archive_cache::flush();
+        // the same mods in the same order without it; the ones already started keep their loaded code and stay started
+        require(mods.size()+1==savedMods.size(),"Another set of mods was found");
+        for(size_t i=0,j=0;i<savedMods.size();++i){if(i==k)continue;auto&now=mods[j++];require(now.dir==savedMods[i].dir,"The start order changed");
+            now.module=savedMods[i].module;now.initialize=savedMods[i].initialize;now.rollback=savedMods[i].rollback;now.started=savedMods[i].started;}
+    }catch(const std::exception&e){redirects=std::move(savedRedirects);mods=std::move(savedMods);legacyCaches=std::move(savedCaches);usedMemberCache=savedUsed;
+        return oldRule(L"its files could not be taken out of the game files: "+technical(e.what()));}
+    usedMemberCache.insert(savedUsed.begin(),savedUsed.end());   // its cache entries are kept for its next start (the weekly cleanup decides as usual)
+    checked=std::move(rest);
+    log(msg::clean(label+L" reported an error while starting; it was skipped alone: its changes were undone, its files were taken out of the game files, and the other mods start.",2000).c_str());
+    if(id==L"metal-sonic"&&packWaitsForMetal)log(L"The racer pack was left out for the Metal Sonic mod, so it does not run this start either; remove the Metal Sonic mod folder to use the pack instead.");
+    skippedAlone.push_back(entry);
+    setState(dir,CHAOGARAGE_MOD_SKIPPED_ERROR);
+    return Skip::Done;}
 void installRedirects(HMODULE game){HMODULE kernel=GetModuleHandleW(L"kernel32.dll");require(kernel!=nullptr,"Kernel module missing");struct Target{uintptr_t va;const char*name;void*replacement;};Target targets[]={{0x67D04C,"CreateFileA",(void*)&openFile},{0x67D0E0,"GetFileAttributesA",(void*)&attributes},{0x67D0E4,"DeleteFileA",(void*)&deleteFile},{0x67D0E8,"MoveFileA",(void*)&moveFile},
         {0x67D060,"ReadFile",(void*)&virtual_io::readFile},{0x67D198,"ReadFileEx",(void*)&virtual_io::readFileEx},
         {0x67D070,"SetFilePointer",(void*)&virtual_io::seekFile},{0x67D064,"GetFileSize",(void*)&virtual_io::getSize},
@@ -309,11 +379,19 @@ msg::Entry pairEntry(const std::wstring&proxyRelease){
 }
 using namespace chaogarage_host;
 extern "C" const ChaoGarageLoaderInfoV1* __cdecl ChaoGarageGetLoaderInfo(void){return &kInfo;}
+// 1.4.0 (mod_api.h): TRUE when the proxy checked that the game's code is the Steam build's. Set once, before any mod starts.
+static volatile LONG steamGameCode=0;
+extern "C" BOOL __cdecl ChaoGarageSteamGameCode(void){return InterlockedCompareExchange(&steamGameCode,0,0)!=0;}
+// 1.4.0 (mod_api.h): every mod folder of this start and what the loader did with it; NULL before the folders were checked.
+extern "C" const ChaoGarageModStatesV1* __cdecl ChaoGarageGetModStates(void){return InterlockedCompareExchange(&statesPublished,0,0)?&stateInfo:nullptr;}
 extern "C" HRESULT __cdecl SsasrModsHostInitialize(const SsasrBootstrapV1*b){
     if(!b)return E_INVALIDARG;
     const bool v2=b->version==SSASR_BOOTSTRAP_ABI_V2&&b->size==sizeof(SsasrBootstrapV2),v1=b->version==SSASR_BOOTSTRAP_ABI_V1&&b->size==sizeof(SsasrBootstrapV1);
-    if(!(v1||v2)||!b->initialization_is_active||!b->initialization_is_active()||b->initializing_thread_id!=GetCurrentThreadId()||b->native_gate_rva!=0x248F45||b->flags!=7)return E_INVALIDARG;
+    if(!(v1||v2)||!b->initialization_is_active||!b->initialization_is_active()||b->initializing_thread_id!=GetCurrentThreadId()||b->native_gate_rva!=0x248F45||(b->flags&~SSASR_BOOTSTRAP_STEAM_CODE)!=7)return E_INVALIDARG;
     if(InterlockedCompareExchange(&hostEntered,1,0))return HRESULT_FROM_WIN32(ERROR_ALREADY_INITIALIZED);
+    // 1.4.0: every way out of this start that is not READY (each return and each catch below) leaves the mod states final.
+    struct StatesEnd{~StatesEnd(){if(!InterlockedCompareExchange(&stateInfo.finished,0,0))statesAllOff();}}statesEnd;
+    if(b->flags&SSASR_BOOTSTRAP_STEAM_CODE)InterlockedExchange(&steamGameCode,1);
     timingBegin();const double ageAtEntry=processAgeMs();
     bool publishing=false;
     try{require(mods.empty()&&hooks.empty(),"Host initialization was invoked twice");require((uintptr_t)b->game_image==0x400000,"Unsupported game image base");gameRoot=full(b->game_directory);
@@ -326,7 +404,10 @@ extern "C" HRESULT __cdecl SsasrModsHostInitialize(const SsasrBootstrapV1*b){
         archive_cache::set_directory(child(modsRoot(),L".chaogarage-cache"));   // 1.3.2: verified original archives are remembered here (archive_cache.h)
         archive_cache::set_build(selfSha());   // 1.3.3: read once, before any mod file; names this build in the layout records and the member caches
         applyPending();timing(L"mods folder opened, pending updates applied");
-        auto checked=checkMods(b);timing(L"mod folders read and checked (checkMods)");if(checked.empty()){summary({},false);return S_FALSE;}
+        auto checked=checkMods(b);timing(L"mod folders read and checked (checkMods)");
+        if(checked.empty()){summary({},false);return S_FALSE;}
+        for(auto&c:checked)noteState(c.dir,c.folder,c.id,CHAOGARAGE_MOD_PLANNED);
+        publishStates();
         discover(checked);archive_cache::flush();if(mods.empty()){summary({},false);return S_FALSE;}
         // Load/resolve all components before any hook publication. Failure here
         // cannot expose Metal assets to a vanilla runtime.
@@ -335,9 +416,14 @@ extern "C" HRESULT __cdecl SsasrModsHostInitialize(const SsasrBootstrapV1*b){
         publishing=true;
         try{installRedirects(b->game_image);}catch(const std::exception&e){throw Failure({Cat::Environment,L"The loader",L"Another program has already changed the game's file functions (for example another mod loader). "+technical(e.what())},e.what());}
         SsasrHostApiV1 api{sizeof(api),1,b->game_image,gameRoot.c_str(),SSASR_HOST_NATIVE_CRT_GATE,b->initializing_thread_id,b->native_gate_rva,b->initialization_is_active,&log};
-        for(auto&m:mods){m.started=true;HRESULT hr=m.initialize(&api,m.dir.c_str());if(FAILED(hr)){wchar_t detail[128];swprintf_s(detail,L"Runtime initialization returned HRESULT 0x%08lX",(unsigned long)hr);log(detail);}
-            if(hr==Unrecoverable){log(L"FATAL: a mod runtime reported unrecoverable partial changes; game startup must stop.");warn({{Cat::RollbackFailed,m.label,L"Its start-up code reported that it could not undo its own changes (0x8004A001)."}},true);return Unrecoverable;}
-            if(FAILED(hr))throw Failure({Cat::RuntimeInit,m.label,L"Its start-up code returned error "+hex32((uint32_t)hr)+L"."},"Mod initialization rejected this session");}
+        for(size_t k=0;k<mods.size();){auto&m=mods[k];m.started=true;HRESULT hr=m.initialize(&api,m.dir.c_str());if(FAILED(hr)){wchar_t detail[128];swprintf_s(detail,L"Runtime initialization returned HRESULT 0x%08lX",(unsigned long)hr);log(detail);}
+            if(hr==Unrecoverable){log(L"FATAL: a mod runtime reported unrecoverable partial changes; game startup must stop.");warn(withSkipped({{Cat::RollbackFailed,m.label,L"Its start-up code reported that it could not undo its own changes (0x8004A001)."}}),true);return Unrecoverable;}
+            if(FAILED(hr)){const msg::Entry entry{Cat::RuntimeInit,m.label,L"Its start-up code returned error "+hex32((uint32_t)hr)+L"."};
+                // 1.4.0: skipped alone when that is safe (skipAlone); `mods` then holds the next mod at k.
+                switch(skipAlone(k,checked,b,entry)){case Skip::Done:continue;case Skip::Stop:return Unrecoverable;case Skip::No:break;}
+                throw Failure(entry,"Mod initialization rejected this session");}
+            setState(m.dir,CHAOGARAGE_MOD_STARTED);
+            ++k;}
         for(auto&c:legacyCaches){auto result=remove_legacy_cache(c);if(result==CacheCleanup::Removed)log((L"Removed obsolete generated archive cache: "+wide(c.hash)+L" ("+std::to_wstring(c.bytes)+L" bytes)").c_str());else if(result==CacheCleanup::Kept)log((L"Retained legacy cache because it is changed, locked, or inaccessible: "+wide(c.hash)).c_str());}
         // At every successful start (also when no mod uses patches any more), as long as the cache folder is a real folder.
         try{auto root=modsRoot();auto cache=child(root,L".chaogarage-cache");DWORD attr=GetFileAttributesW(cache.c_str());
@@ -346,15 +432,18 @@ extern "C" HRESULT __cdecl SsasrModsHostInitialize(const SsasrBootstrapV1*b){
         {auto&st=archive_cache::state().stats;wchar_t line[200];swprintf_s(line,L"Original archives: %u hashed in full (%.0f MB), %u reused from earlier in this start, %u reused from the record of an earlier start.",st.hashed,double(st.hashedBytes)/1048576.0,st.fromMemory,st.fromRecord);log(line);
             swprintf_s(line,L"Archive payload files: %u hashed in full (%.0f MB), %u reused from earlier in this start, %u reused from the record of an earlier start.",st.filesHashed,double(st.filesHashedBytes)/1048576.0,st.filesFromMemory,st.filesFromRecord);log(line);
             swprintf_s(line,L"Combined archives: %u hashed in full (%.0f MB), %u reused from the record of an earlier start.",st.composedHashed,double(st.composedHashedBytes)/1048576.0,st.composedFromRecord);log(line);}
+        InterlockedExchange(&stateInfo.finished,1);   // (mod_api.h: nothing changes from here on)
         timing(L"READY");
-        log(L"READY: ChaoGarage " CHAOGARAGE_RELEASE_W L": mod resources and runtime initialized before game startup. Virtual archives enabled; no full XPAC disk copies.");summary({},false);return S_OK;
+        log(L"READY: ChaoGarage " CHAOGARAGE_RELEASE_W L": mod resources and runtime initialized before game startup. Virtual archives enabled; no full XPAC disk copies.");summary({},false);
+        if(!skippedAlone.empty())MessageBoxW(nullptr,msg::compose_skipped(skippedAlone).c_str(),msg::skipped_title(skippedAlone.size()).c_str(),MB_OK|MB_ICONWARNING|MB_SETFOREGROUND);
+        return S_OK;
     }catch(const Refused&r){redirects.clear();warn(r.entries,false);return NotStartedWarned;}
     catch(const std::exception&e){
         msg::Entry entry=dynamic_cast<const Failure*>(&e)?static_cast<const Failure&>(e).entry:msg::Entry{Cat::Environment,L"The loader",L"An unexpected error occurred. "+technical(e.what())};
         std::wstring failed;
-        if(publishing&&!undo(failed)){log(L"FATAL: rollback failed; game startup must stop.");warn({entry,{Cat::RollbackFailed,failed,L"After the problem above, its changes could not be undone."}},true);return Unrecoverable;}
-        redirects.clear();log(msg::wide(e.what()).c_str());warn({entry},false);return NotStartedWarned;}
-    catch(...){std::wstring failed;if(publishing&&!undo(failed)){warn({{Cat::RollbackFailed,failed.empty()?L"The loader":failed,L"An unexpected error occurred and the changes could not be undone."}},true);return Unrecoverable;}
-        redirects.clear();warn({{Cat::Environment,L"The loader",L"An unexpected error occurred."}},false);return NotStartedWarned;}
+        if(publishing&&!undo(failed)){log(L"FATAL: rollback failed; game startup must stop.");warn(withSkipped({entry,{Cat::RollbackFailed,failed,L"After the problem above, its changes could not be undone."}}),true);return Unrecoverable;}
+        redirects.clear();log(msg::wide(e.what()).c_str());warn(withSkipped({entry}),false);return NotStartedWarned;}
+    catch(...){std::wstring failed;if(publishing&&!undo(failed)){warn(withSkipped({{Cat::RollbackFailed,failed.empty()?L"The loader":failed,L"An unexpected error occurred and the changes could not be undone."}}),true);return Unrecoverable;}
+        redirects.clear();warn(withSkipped({{Cat::Environment,L"The loader",L"An unexpected error occurred."}}),false);return NotStartedWarned;}
 }
 extern "C" __declspec(dllexport) const ssasr::virtual_io::Counters* ChaoGarageVirtualCounters=&ssasr::virtual_io::counters;

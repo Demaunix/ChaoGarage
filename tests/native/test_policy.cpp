@@ -9,22 +9,44 @@
 #include <vector>
 #include <string>
 #include "bootstrap_policy.h"
+#include "layout_recipe.h"
+#include "fov_fix.h"
 #include "chaogarage_release.h"
 
 static unsigned passed=0;
 #define CHECK(x) do { if (!(x)) { printf("FAIL %s:%d: %s\n",__FILE__,__LINE__,#x); return false; } } while (0)
 
 struct MockEnvironment final : ssasr::InitEnvironment {
-    bool location=true,mods=true,hash_read=true,supported=true;
+    bool location=true,mods=true,hash_read=true;
+    int variant=0; // 0 stock executable, 1 only the large-address byte set, 2 another change, 3 other PC build, 4 other PC build + large-address byte,
+                   // 5 the FOV-fixed other PC build with its user's own FOV value, 6 the same at the default value
+    bool layout=true; // what PrepareLayout answers
+    uint8_t given[32]{};
     ssasr::HostLoad host=ssasr::HostLoad::Loaded;DWORD host_error=0;
     ssasr::Pairing pair=ssasr::Pairing::Match;
     HRESULT result=S_OK;std::string events;std::vector<ssasr::Warning> warnings;std::vector<DWORD> codes;
     bool ResolveLocation() override {events+='L';return location;}
     bool HasCandidateMod() override {events+='M';return mods;}
-    bool HashExecutable(uint8_t hash[32]) override {events+='H';memcpy(hash,ssasr::kGameSha256,32);if(!supported)hash[9]^=1;return hash_read;}
+    bool HashExecutable(uint8_t hash[32],uint8_t restored[32],uint8_t fov[32]) override {
+        events+='H';memcpy(hash,ssasr::kGameSha256,32);memcpy(restored,ssasr::kGameSha256,32);
+        if(variant==1)hash[5]^=0x40; if(variant==2){hash[9]^=1;restored[9]^=1;}
+        if(variant>=3){memcpy(hash,ssasr::kAltSha256,32);memcpy(restored,ssasr::kAltSha256,32);}
+        if(variant==4)hash[5]^=0x40;
+        if(variant==5||variant==6){memcpy(hash,ssasr::kAltFovSha256,32);memcpy(restored,ssasr::kAltFovSha256,32);}
+        if(variant==5){hash[3]^=0x11;restored[3]^=0x11;}
+        memcpy(fov,restored,32);if(variant==5||variant==6)memcpy(fov,ssasr::kAltFovSha256,32);
+        if(variant==7)memcpy(fov,ssasr::kAltFovSha256,32);
+        /* the host is always given the Steam build's hash for the other PC build (its code is the Steam layout by then) */
+        memcpy(given,variant>=3?ssasr::kGameSha256:hash,32);
+        /* the game's code is vouched for only for the Steam file and for the other build after its layout check */
+        steam_code=variant==0||variant>=3;return hash_read;
+    }
+    bool steam_code=false;
+    bool PrepareLayout(bool fov) override {events+=fov?'F':'R';return layout;}
+    void InstallFovFix() override {events+='X';}
     ssasr::HostLoad LoadHost(DWORD& error) override {events+='D';error=host_error;return host;}
     ssasr::Pairing CheckPair() override {events+='P';return pair;}
-    HRESULT InitializeHost(const uint8_t hash[32]) override {events+='I';return ssasr::EqualSha256(hash)?result:E_UNEXPECTED;}
+    HRESULT InitializeHost(const uint8_t hash[32],bool code) override {events+='I';return memcmp(hash,given,32)==0&&code==steam_code?result:E_UNEXPECTED;}
     void Warn(ssasr::Warning w,DWORD code) override {events+='W';warnings.push_back(w);codes.push_back(code);}
 };
 using ssasr::InitResult;using ssasr::Warning;
@@ -41,7 +63,29 @@ bool PolicyCases() {
     { MockEnvironment e;e.mods=false;if(!One(e,InitResult::NoMods,"LM"))return false; }
     /* every other refusal is explained exactly once, and nothing later runs */
     { MockEnvironment e;e.hash_read=false;if(!One(e,InitResult::UnknownExecutable,"LMHW",(int)Warning::ExecutableUnreadable))return false; }
-    { MockEnvironment e;e.supported=false;if(!One(e,InitResult::UnknownExecutable,"LMHW",(int)Warning::UnsupportedExecutable))return false; }
+    { MockEnvironment e;e.variant=2;if(!One(e,InitResult::UnknownExecutable,"LMHW",(int)Warning::UnsupportedExecutable))return false; }
+    /* the Steam executable with only the large-address byte set: refused, as before 1.4.0 */
+    { MockEnvironment e;e.variant=1;if(!One(e,InitResult::UnknownExecutable,"LMHW",(int)Warning::UnsupportedExecutable))return false; }
+    /* the other PC build: its layout is prepared once the host is loaded and paired, with or without the large-address byte;
+       if that fails it is explained once and nothing later runs */
+    { MockEnvironment e;e.variant=3;if(!One(e,InitResult::Loaded,"LMHDPRI"))return false; }
+    { MockEnvironment e;e.variant=4;if(!One(e,InitResult::Loaded,"LMHDPRI"))return false; }
+    { MockEnvironment e;e.variant=3;e.host=ssasr::HostLoad::NotFound;e.host_error=ERROR_FILE_NOT_FOUND;if(!One(e,InitResult::HostUnavailable,"LMHDW",(int)Warning::HostMissing,ERROR_FILE_NOT_FOUND))return false; }
+    { MockEnvironment e;e.variant=3;e.layout=false;if(!One(e,InitResult::UnknownExecutable,"LMHDPRW",(int)Warning::LayoutNotPrepared))return false; }
+    { MockEnvironment e;e.variant=3;e.pair=ssasr::Pairing::OtherRelease; /* a mismatched host: the game is left as it is */ if(!One(e,InitResult::PairMismatch,"LMHDPW",(int)Warning::HostOtherRelease))return false; }
+    /* the FOV-fixed other PC build (any FOV value): its layout is prepared with the fix's changes undone, and the fix's
+       behaviour goes in after the host ran, whatever the host answered; never when the layout was not prepared */
+    { MockEnvironment e;e.variant=5;if(!One(e,InitResult::Loaded,"LMHDPFIX"))return false; }
+    { MockEnvironment e;e.variant=6;if(!One(e,InitResult::Loaded,"LMHDPFIX"))return false; }
+    { MockEnvironment e;e.variant=6;e.result=S_FALSE;if(!One(e,InitResult::NoMods,"LMHDPFIX"))return false; }
+    { MockEnvironment e;e.variant=5;e.result=E_INVALIDARG;if(!One(e,InitResult::HostRejected,"LMHDPFIXW",(int)Warning::HostUnexpected,(DWORD)E_INVALIDARG))return false; }
+    { MockEnvironment e;e.variant=5;e.result=SSASR_HOST_ROLLBACK_FAILED;if(!One(e,InitResult::UnrecoverablePartialPublication,"LMHDPFI"))return false; }
+    { MockEnvironment e;e.variant=5;e.layout=false;if(!One(e,InitResult::UnknownExecutable,"LMHDPFW",(int)Warning::LayoutNotPrepared))return false; }
+    { MockEnvironment e;e.variant=5;e.host=ssasr::HostLoad::NotFound;e.host_error=ERROR_FILE_NOT_FOUND;if(!One(e,InitResult::HostUnavailable,"LMHDW",(int)Warning::HostMissing,ERROR_FILE_NOT_FOUND))return false; }
+    /* the plain other PC build never gets the FOV code, even if its third hash were the FOV one */
+    { MockEnvironment e;e.variant=7;if(!One(e,InitResult::Loaded,"LMHDPRI"))return false; }
+    /* the Steam executable never has its layout touched */
+    { MockEnvironment e;e.layout=false;if(!One(e,InitResult::Loaded,"LMHDPI"))return false; }
     { MockEnvironment e;e.host=ssasr::HostLoad::NotFound;e.host_error=ERROR_FILE_NOT_FOUND;if(!One(e,InitResult::HostUnavailable,"LMHDW",(int)Warning::HostMissing,ERROR_FILE_NOT_FOUND))return false; }
     { MockEnvironment e;e.host=ssasr::HostLoad::LoadFailed;e.host_error=ERROR_BAD_EXE_FORMAT;if(!One(e,InitResult::HostUnavailable,"LMHDW",(int)Warning::HostNotLoadable,ERROR_BAD_EXE_FORMAT))return false; }
     { MockEnvironment e;e.host=ssasr::HostLoad::NotALoader;if(!One(e,InitResult::HostUnavailable,"LMHDW",(int)Warning::HostNotALoader))return false; }
@@ -59,7 +103,7 @@ bool PolicyCases() {
 }
 bool TextCases() {
     const std::wstring url=L"https://github.com/Demaunix/ChaoGarage/releases/latest";
-    for (int w=0;w<=(int)Warning::HostUnexpected;++w) {
+    for (int w=0;w<=(int)Warning::LayoutNotPrepared;++w) {
         auto t=ssasr::WarningText(static_cast<Warning>(w),5,L"0.9.0");
         CHECK(t.find(L"The game will start without mods.")==0);
         CHECK(t.find(L"Nothing was downloaded or opened.")!=std::wstring::npos);
@@ -71,6 +115,12 @@ bool TextCases() {
     CHECK(ssasr::WarningText(Warning::HostOlder,0,L"").find(L"earlier release (before 1.1.0)")!=std::wstring::npos);
     CHECK(ssasr::WarningText(Warning::UnsupportedExecutable,0,L"").find(L"Updating the loader does not change this.")!=std::wstring::npos);
     CHECK(ssasr::WarningText(Warning::HostUnexpected,0x80070057,L"").find(L"0x80070057")!=std::wstring::npos);
+    /* no warning names a build other than the one it is about */
+    for (int w=0;w<=(int)Warning::LayoutNotPrepared;++w) {
+        const auto t=ssasr::WarningText(static_cast<Warning>(w),0,L"");
+        CHECK(t.find(L"other PC build")==std::wstring::npos && t.find(L"Steam PC release")==std::wstring::npos);
+    }
+    CHECK(ssasr::WarningText(Warning::LayoutNotPrepared,0,L"").find(L"Nothing in the game was changed.")!=std::wstring::npos);
     const wchar_t evil[]=L"1.1\x202e\n0123456789012345678901234567890123456789";
     auto clean=ssasr::CleanRelease(evil,_countof(evil));
     CHECK(clean.find(L'\x202e')==std::wstring::npos && clean.find(L'\n')==std::wstring::npos && clean.size()<=35);
@@ -112,7 +162,13 @@ bool GateCases() {
     BYTE image[4096]{};SeedMetadata(image);CHECK(ssasr::SupportedMetadata(image,sizeof(image)));++passed;
     auto* nt=reinterpret_cast<IMAGE_NT_HEADERS32*>(image+0x100);
     ++nt->FileHeader.TimeDateStamp;CHECK(!ssasr::SupportedMetadata(image,sizeof(image)));++passed;
-    --nt->FileHeader.TimeDateStamp;nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_TLS].VirtualAddress=1;
+    --nt->FileHeader.TimeDateStamp;CHECK(ssasr::DetectBuild(image,sizeof(image))==ssasr::GameBuild::Steam);++passed;
+    /* the other PC build header: other entry point and image size; a mix of the two is neither */
+    nt->OptionalHeader.AddressOfEntryPoint=0x249111;CHECK(!ssasr::SupportedMetadata(image,sizeof(image)));++passed;
+    nt->OptionalHeader.SizeOfImage=ssasr::kAltImageSize;CHECK(ssasr::DetectBuild(image,sizeof(image))==ssasr::GameBuild::Alternate);++passed;
+    nt->OptionalHeader.AddressOfEntryPoint=0xAF82ED;CHECK(ssasr::DetectBuild(image,sizeof(image))==ssasr::GameBuild::Unknown);++passed;
+    nt->OptionalHeader.SizeOfImage=ssasr::kImageSize;
+    nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_TLS].VirtualAddress=1;
     CHECK(!ssasr::SupportedMetadata(image,sizeof(image)));++passed;
     CHECK(!ssasr::SupportedMetadata(image,128));++passed;
     BYTE bytes[]={0x6a,0x60,0x68,0xc8,0x6b,0x6e,0x00,0xe8,0x1f,0x0c,0x00,0x00,

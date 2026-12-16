@@ -10,6 +10,10 @@
 #define SSASR_BOOTSTRAP_DISK_AUTHENTICATED 1u
 #define SSASR_BOOTSTRAP_NATIVE_CRT_GATE 2u
 #define SSASR_BOOTSTRAP_GAME_INITIALIZATION_NOT_STARTED 4u
+/* 1.4.0: set when the proxy checked that the game's code is the Steam build's: the executable file has the Steam build's
+   SHA-256 (the same promise as a mod's own file check), or the code was put in the Steam layout in memory and both section
+   hashes matched. Mods read it through the host's ChaoGarageSteamGameCode export (mod_api.h). */
+#define SSASR_BOOTSTRAP_STEAM_CODE 16u
 #define SSASR_HOST_ROLLBACK_FAILED ((HRESULT)0x8004A001L)
 /* Bootstrap V2 only: mods were not started and the host has already shown the
    player its one warning for this start. Any other failure is unexpected. */

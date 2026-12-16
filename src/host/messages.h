@@ -100,9 +100,9 @@ constexpr size_t kShownEntries = 6;
 
 inline std::wstring title() { return L"ChaoGarage " CHAOGARAGE_RELEASE_W L" - mods were not started"; }
 
-inline std::wstring compose(const std::vector<Entry>& entries, bool stopped) {
-    std::wstring t = stopped ? L"The game start was stopped to protect your files.\r\n\r\n"
-                             : L"The game will start without mods.\r\n\r\n";
+// The entries of one message: each with its headline, detail and what to do; at most kShownEntries, the rest counted.
+inline std::wstring bullets(const std::vector<Entry>& entries) {
+    std::wstring t;
     size_t shown = 0;
     for (auto& e : entries) {
         if (shown == kShownEntries) break;
@@ -114,6 +114,19 @@ inline std::wstring compose(const std::vector<Entry>& entries, bool stopped) {
     if (entries.size() > shown) t += L"...and " + std::to_wstring(entries.size() - shown) + L" more, listed in mods\\SsasrMods.log.\r\n\r\n";
     t += L"Details: mods\\SsasrMods.log. Press Ctrl+C to copy this message. Nothing was downloaded or opened.";
     return t;
+}
+
+inline std::wstring compose(const std::vector<Entry>& entries, bool stopped) {
+    return (stopped ? L"The game start was stopped to protect your files.\r\n\r\n" : L"The game will start without mods.\r\n\r\n") + bullets(entries);
+}
+
+// 1.4.0: mods whose start-up code refused were skipped alone (their changes undone, their files taken out); the others run.
+inline std::wstring skipped_title(size_t n) {
+    return n == 1 ? L"ChaoGarage " CHAOGARAGE_RELEASE_W L" - a mod was not started" : L"ChaoGarage " CHAOGARAGE_RELEASE_W L" - some mods were not started";
+}
+inline std::wstring compose_skipped(const std::vector<Entry>& entries) {
+    return (entries.size() == 1 ? L"The game starts with the other mods. This mod was skipped, and its changes were undone:\r\n\r\n"
+                                : L"The game starts with the other mods. These mods were skipped, and their changes were undone:\r\n\r\n") + bullets(entries);
 }
 
 // Who a problem is about: the mod's display name and its folder, both bounded and cleaned by compose().

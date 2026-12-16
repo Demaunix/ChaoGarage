@@ -12,6 +12,7 @@
 #include "mod_api.h"
 #include "loader_info.h"
 #include "chaogarage_release.h"
+#include "fixture_states.h"
 #include <psapi.h>
 #include <string>
 #include <vector>
@@ -21,6 +22,8 @@ __declspec(align(4096)) static unsigned char g_space[0x600000];   // uninitializ
 static volatile LONG g_active = 1;
 static DWORD g_thread = 0;
 static BOOL WINAPI Active() { return InterlockedCompareExchange(&g_active, 0, 0) == 1 && GetCurrentThreadId() == g_thread; }
+// 1.4.0: a test runtime (behavior fail-expire-gate) calls this to make the start-up gate expire while the mods start.
+extern "C" __declspec(dllexport) void __cdecl FixtureExpireGate() { InterlockedExchange(&g_active, 0); }
 
 struct Dialog { std::wstring title, text; };
 static CRITICAL_SECTION g_lock;
@@ -115,9 +118,15 @@ int wmain(int argc, wchar_t** argv) {
         if (mode == L"v2-host-release") b.bootstrap_release = hostRelease;   // a matching pair of another release (the previous one, in run_e2e's --prev-release cases)
         if (mode == L"v1") { b.v1.size = sizeof(SsasrBootstrapV1); b.v1.version = SSASR_BOOTSTRAP_ABI_V1; }
         if (mode == L"bad-flags") b.v1.flags = 5;
+        if (mode == L"v2-steam-code") b.v1.flags = 7 | SSASR_BOOTSTRAP_STEAM_CODE;   // 1.4.0: the proxy checked the game's code
+        if (mode == L"bad-flags-32") b.v1.flags = 7 | 32;
+        if (mode == L"bad-flags-8") b.v1.flags = 7 | 8;
         if (mode == L"inactive") InterlockedExchange(&g_active, 0);
         if (initialize) hr = initialize(&b.v1);
         if (initialize && mode == L"twice") hr2 = initialize(&b.v1);
+        auto steamCode = host ? (ChaoGarageSteamGameCodeFn)GetProcAddress(host, CHAOGARAGE_STEAM_GAME_CODE_NAME) : nullptr;
+        field("steam_code", Json(!steamCode ? L"none" : steamCode() ? L"yes" : L"no"));
+        { std::string st = FixtureStatesText(host); field("mod_states", Json(std::wstring(st.begin(), st.end()))); }   // 1.4.0
         HANDLE request = CreateFileW((game + L"\\read-back.txt").c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
         if (hr == S_OK && request != INVALID_HANDLE_VALUE) {
             char rel[512]{}; DWORD got = 0; ReadFile(request, rel, sizeof(rel) - 1, &got, nullptr);

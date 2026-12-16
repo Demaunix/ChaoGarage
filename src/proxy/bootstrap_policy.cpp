@@ -1,5 +1,7 @@
 #include "bootstrap_policy.h"
 #include "chaogarage_release.h"
+#include "layout_recipe.h"
+#include "fov_fix.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -8,25 +10,39 @@ const uint8_t kGameSha256[32] = {
     0xc1,0x10,0xb4,0xd3,0xb9,0x72,0x93,0x17,0xa9,0x3e,0x95,0x6f,0x1a,0x49,0xbe,0x98,
     0x9c,0x7a,0xd3,0xc2,0xaa,0xba,0x7c,0x54,0xc4,0x13,0x19,0xc1,0x04,0x38,0x1b,0x03
 };
-bool SupportedMetadata(const BYTE* image, size_t size) {
-    if (!image || size < sizeof(IMAGE_DOS_HEADER)) return false;
+GameBuild DetectBuild(const BYTE* image, size_t size) {
+    if (!image || size < sizeof(IMAGE_DOS_HEADER)) return GameBuild::Unknown;
     const auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(image);
-    if (dos->e_magic != IMAGE_DOS_SIGNATURE || dos->e_lfanew < 0x40 || dos->e_lfanew > 0x400) return false;
+    if (dos->e_magic != IMAGE_DOS_SIGNATURE || dos->e_lfanew < 0x40 || dos->e_lfanew > 0x400) return GameBuild::Unknown;
     const size_t offset = static_cast<size_t>(dos->e_lfanew);
-    if (offset + sizeof(IMAGE_NT_HEADERS32) > size) return false;
+    if (offset + sizeof(IMAGE_NT_HEADERS32) > size) return GameBuild::Unknown;
     const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS32*>(image + offset);
-    return nt->Signature == IMAGE_NT_SIGNATURE && nt->FileHeader.Machine == IMAGE_FILE_MACHINE_I386 &&
+    const bool common = nt->Signature == IMAGE_NT_SIGNATURE && nt->FileHeader.Machine == IMAGE_FILE_MACHINE_I386 &&
         nt->FileHeader.TimeDateStamp == 0x4B700995 && nt->FileHeader.NumberOfSections == 6 &&
         nt->FileHeader.SizeOfOptionalHeader == sizeof(IMAGE_OPTIONAL_HEADER32) &&
         nt->OptionalHeader.Magic == IMAGE_NT_OPTIONAL_HDR32_MAGIC &&
-        nt->OptionalHeader.ImageBase == kGameBase && nt->OptionalHeader.SizeOfImage == kImageSize &&
-        nt->OptionalHeader.AddressOfEntryPoint == 0xAF82ED &&
+        nt->OptionalHeader.ImageBase == kGameBase &&
         nt->OptionalHeader.NumberOfRvaAndSizes == IMAGE_NUMBEROF_DIRECTORY_ENTRIES &&
         nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_TLS].VirtualAddress == 0 &&
         nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT].VirtualAddress == 0x2E71C4 &&
         nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT].Size == 0x118 &&
         nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IAT].VirtualAddress == 0x27D000 &&
         nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IAT].Size == 0x2CC;
+    if (!common) return GameBuild::Unknown;
+    if (nt->OptionalHeader.SizeOfImage == kImageSize && nt->OptionalHeader.AddressOfEntryPoint == 0xAF82ED) return GameBuild::Steam;
+    if (nt->OptionalHeader.SizeOfImage == kAltImageSize && nt->OptionalHeader.AddressOfEntryPoint == 0x249111) return GameBuild::Alternate;
+    return GameBuild::Unknown;
+}
+bool SupportedMetadata(const BYTE* image, size_t size) { return DetectBuild(image, size) != GameBuild::Unknown; }
+bool EqualAltSha256(const uint8_t hash[32]) {
+    unsigned difference = 0;
+    for (size_t i=0;i<32;++i) difference |= hash[i]^kAltSha256[i];
+    return difference == 0;
+}
+bool EqualAltFovSha256(const uint8_t hash[32]) {
+    unsigned difference = 0;
+    for (size_t i=0;i<32;++i) difference |= hash[i]^kAltFovSha256[i];
+    return difference == 0;
 }
 bool SupportedStartupCaller(const BYTE* image, size_t size, uintptr_t caller) {
     if (reinterpret_cast<uintptr_t>(image) != kGameBase || caller != kGameBase+kStartupReturnRva ||
@@ -55,9 +71,14 @@ bool EqualSha256(const uint8_t hash[32]) {
 InitResult Initialize(InitEnvironment& environment) {
     if (!environment.ResolveLocation()) return InitResult::InvalidLocation;
     if (!environment.HasCandidateMod()) return InitResult::NoMods;
-    uint8_t hash[32]{};
-    if (!environment.HashExecutable(hash)) { environment.Warn(Warning::ExecutableUnreadable,0); return InitResult::UnknownExecutable; }
-    if (!EqualSha256(hash)) { environment.Warn(Warning::UnsupportedExecutable,0); return InitResult::UnknownExecutable; }
+    uint8_t hash[32]{},restored[32]{},fov_hash[32]{};
+    if (!environment.HashExecutable(hash,restored,fov_hash)) { environment.Warn(Warning::ExecutableUnreadable,0); return InitResult::UnknownExecutable; }
+    /* Accepted: the stock Steam executable as it is; the other PC build (layout_recipe.h), also with the large-address byte
+       set; and that build with a widely used FOV fix (fov_fix.h), any FOV value, with or without the large-address byte.
+       A Steam executable with the large-address byte set is refused, as before: Steam's wrapper does not start it either. */
+    const bool fov=!EqualAltSha256(hash) && !EqualAltSha256(restored) && EqualAltFovSha256(fov_hash);
+    const bool alternate=EqualAltSha256(hash) || EqualAltSha256(restored) || fov;
+    if (!EqualSha256(hash) && !alternate) { environment.Warn(Warning::UnsupportedExecutable,0); return InitResult::UnknownExecutable; }
     DWORD error=0;
     switch (environment.LoadHost(error)) {
     case HostLoad::Loaded: break;
@@ -71,8 +92,19 @@ InitResult Initialize(InitEnvironment& environment) {
     case Pairing::OtherRelease: environment.Warn(Warning::HostOtherRelease,0); return InitResult::PairMismatch;
     case Pairing::InvalidInfo: environment.Warn(Warning::HostInvalid,0); return InitResult::PairMismatch;
     }
-    const HRESULT result=environment.InitializeHost(hash);
+    /* Only once the host is ready: its code is put in the Steam layout and checked, right before the host runs (so a
+       missing or mismatched host leaves the game as it is). The host and every mod then see the Steam build's code, so
+       they are given the Steam build's hash. */
+    const uint8_t* game_hash=hash;
+    if (alternate) {
+        if (!environment.PrepareLayout(fov)) { environment.Warn(Warning::LayoutNotPrepared,0); return InitResult::UnknownExecutable; }
+        game_hash=kGameSha256;
+    }
+    /* steam_code: the stock Steam executable file, or the other build's code after its check above */
+    const HRESULT result=environment.InitializeHost(game_hash,EqualSha256(game_hash));
     if (result==SSASR_HOST_ROLLBACK_FAILED) return InitResult::UnrecoverablePartialPublication;
+    /* After the mods started (they check the Steam code first): the FOV fix's behaviour, with the proxy's own code. */
+    if (fov) environment.InstallFovFix();
     if (result==S_FALSE) return InitResult::NoMods;
     if (SUCCEEDED(result)) return InitResult::Loaded;
     if (result!=CHAOGARAGE_HOST_NOT_STARTED_WARNED) environment.Warn(Warning::HostUnexpected,static_cast<DWORD>(result));
@@ -96,9 +128,9 @@ std::wstring WarningText(Warning warning, DWORD code, const std::wstring& host_r
         text += L"The game's executable could not be read to confirm its version, so the mods were not started.";
         break;
     case Warning::UnsupportedExecutable:
-        text += L"This game executable is not the version ChaoGarage supports, so the mods were not started.\r\n"
-                L"ChaoGarage " CHAOGARAGE_RELEASE_W L" supports the Steam PC release of Sonic & SEGA All-Stars Racing "
-                L"(executable SHA-256 c110b4d3...04381b03). A changed executable (for example a large-address patch) is not supported. "
+        text += L"This game executable is not a version ChaoGarage supports, so the mods were not started.\r\n"
+                L"A changed executable (for example a large-address patch) is not supported. On Steam, restoring the original "
+                L"executable fixes this (Properties > Installed Files > Verify integrity of game files). "
                 L"Updating the loader does not change this.";
         break;
     case Warning::HostMissing:
@@ -121,6 +153,10 @@ std::wstring WarningText(Warning warning, DWORD code, const std::wstring& host_r
         break;
     case Warning::HostInvalid:
         text += L"ChaoGarage.dll reports release information this dinput8.dll cannot read; the file may be damaged.\r\n\r\n" + both;
+        break;
+    case Warning::LayoutNotPrepared:
+        text += L"This copy of the game could not be prepared for the mods (its code did not check out), so the mods were not "
+                L"started. Nothing in the game was changed.";
         break;
     case Warning::HostUnexpected:
         swprintf_s(number, L"0x%08lX", static_cast<unsigned long>(code));

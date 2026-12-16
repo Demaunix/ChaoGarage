@@ -42,6 +42,6 @@ $zlibObjs = foreach ($c in 'adler32', 'deflate', 'inffast', 'inflate', 'inftrees
     $o
 }
 Build-Dll 'host' 'ChaoGarage.dll' 'src\host' @('src\host\host.cpp') @('kernel32.lib', 'bcrypt.lib', 'user32.lib') $hostDefines $zlibObjs
-Build-Dll 'proxy' 'dinput8.dll' 'src\proxy' @('src\proxy\bootstrap_policy.cpp', 'src\proxy\proxy.cpp') @('kernel32.lib', 'bcrypt.lib', '/IGNORE:4222') @()
+Build-Dll 'proxy' 'dinput8.dll' 'src\proxy' @('src\proxy\bootstrap_policy.cpp', 'src\proxy\layout_recipe.cpp', 'src\proxy\fov_fix.cpp', 'src\proxy\proxy.cpp') @('kernel32.lib', 'bcrypt.lib', '/IGNORE:4222') @()
 foreach ($f in 'ChaoGarage.dll', 'dinput8.dll') { Write-Host ("{0}  {1}" -f (Get-FileHash (Join-Path $Out $f) -Algorithm SHA256).Hash.ToLowerInvariant(), $f) }
 $toolchain | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $Out 'TOOLCHAIN.json') -Encoding utf8

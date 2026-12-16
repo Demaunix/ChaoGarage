@@ -49,7 +49,7 @@ Add a `loader` block to your `allstars-mod.json`. ChaoGarage 1.1.0+ refuses your
 
 ### Capabilities provided by ChaoGarage
 
-The list of ChaoGarage 1.3.2 (no new names since 1.3.1).
+The list of ChaoGarage 1.4.0 (new since 1.3.1: `mod-states-export`).
 
 | Name | Meaning |
 |---|---|
@@ -59,7 +59,7 @@ The list of ChaoGarage 1.3.2 (no new names since 1.3.1).
 | `xpac-member-merge` | several mods may change different members of one archive |
 | `startup-order-folder-name`, `startup-order-metal-sonic-first` | the start order |
 | `runtime-init-before-game-crt` | runtimes start before the game's own C runtime: no game function may be called yet |
-| `runtime-rollback-on-failed-init` | `SsasrModRollback` is called when a later mod fails |
+| `runtime-rollback-on-failed-init` | `SsasrModRollback` is called when a later mod fails and every mod is switched off; from 1.4.0 also right after your own `SsasrModInitialize` fails, when your mod is skipped alone (a later mod skipped alone leaves yours running) |
 | `bootstrap-abi-2` | the two files check that they come from one release |
 | `loader-info-export` | `ChaoGarageGetLoaderInfo` is available to runtimes |
 | `startup-requirements-check` | the `loader` block and `must_understand` are enforced before any mod code loads |
@@ -73,12 +73,13 @@ The list of ChaoGarage 1.3.2 (no new names since 1.3.1).
 | `rtsc-merge-shared` | 1.3.0: several mods may seed the same shader cache |
 | `pending-mod-updates` | 1.3.0: an update your runtime staged is put in place at the next start (see [Updating your mod while the game runs](#updating-your-mod-while-the-game-runs-130)) |
 | `startup-order-metal-core-first` | 1.3.1: a mod with a file `runtime\MetalSonicMod.dll` starts before the other mods, right after the mod with ID `metal-sonic` |
+| `mod-states-export` | 1.4.0: `ChaoGarageGetModStates` lists every mod folder of this start and what the loader did with it |
 
 The 1.0 loader provided `host-abi-1` through `runtime-rollback-on-failed-init` plus `bootstrap-abi-1`. 1.1.0 no longer provides `bootstrap-abi-1` (the two loader files now use interface 2); a mod that requires it is reported as *made for a different loader*, not as needing a newer one. Names are never reused with another meaning.
 
 ## Sharing an archive member with another mod (1.2.0)
 
-The loader starts all mods or none, and before 1.2.0 two mods that changed the same member of a game archive (`Resource\*.xpac`) always stopped every mod. From 1.2.0 an operation in your `plan.json` can say how to combine with another mod:
+The loader's checks before start accept all mods or none (from 1.4.0 a mod whose own start-up code fails is skipped alone), and before 1.2.0 two mods that changed the same member of a game archive (`Resource\*.xpac`) always stopped every mod. From 1.2.0 an operation in your `plan.json` can say how to combine with another mod:
 
 ```json
 { "key": "0720C59E", "kind": "replace", "base_stored_sha256": "...",
@@ -172,12 +173,54 @@ static const char* const kNeeds[] = { "startup-requirements-check", nullptr };
 
 extern "C" HRESULT __cdecl SsasrModInitialize(const SsasrHostApiV1* api, const wchar_t* dir) {
     HRESULT hr = ChaoGarageRequire(L"My Mod", kNeeds);   // one message naming your mod and the download page
-    if (FAILED(hr)) return hr;                           // the loader then starts the game without mods
+    if (FAILED(hr)) return hr;                           // 1.4.0+: your mod is skipped alone; older loaders start the game without mods
     ...
 }
 ```
 
 It looks for `ChaoGarageGetLoaderInfo` (absent before 1.1.0) and the capabilities you list. It never downloads or opens anything. Under a pre-1.1.0 loader the player sees your message and then that loader's own short "mods could not be enabled" message. Under 1.1.0+ the loader has already checked your `allstars-mod.json`, so the call simply returns `S_OK`.
+
+## Checking the game before you patch it (1.4.0)
+
+Check the game's code in memory, not the executable file. ChaoGarage 1.4.0 checks, before any mod starts, that the code
+in memory is the Steam build's code (the code every native patch is made for); on some supported setups the file on disk
+differs while the code in memory is the same. Ask the loader:
+
+```cpp
+HMODULE host = GetModuleHandleW(L"ChaoGarage.dll");
+auto steamCode = host ? reinterpret_cast<ChaoGarageSteamGameCodeFn>(
+    GetProcAddress(host, CHAOGARAGE_STEAM_GAME_CODE_NAME)) : nullptr;   // mod_api.h
+bool codeChecked = steamCode && steamCode();
+```
+
+- If you keep a file hash check (for older loaders), run it first and accept the game when it fails but `codeChecked` is
+  true. No export (a loader before 1.4.0) or `FALSE` means: refuse as you did before.
+- Check the exact bytes at your own patch sites before you write them. That stays your job, under every loader.
+- Do not hash the whole executable file, the PE header, or the `.rdata` debug directory and CodeView record. These can
+  differ on a supported game whose code is still the Steam build's.
+
+## Which mods are running (1.4.0)
+
+A mod that lists the running mods (for example to compare mod sets with other players) should ask the loader instead of
+reading the mods folder and repeating its rules (mods left out, mods skipped after an error):
+
+```cpp
+HMODULE host = GetModuleHandleW(L"ChaoGarage.dll");
+auto get = host ? reinterpret_cast<ChaoGarageGetModStatesFn>(
+    GetProcAddress(host, CHAOGARAGE_GET_MOD_STATES_NAME)) : nullptr;   // mod_api.h
+const ChaoGarageModStatesV1* s = get ? get() : nullptr;
+if (s && s->size >= sizeof(*s) && s->version == CHAOGARAGE_MOD_STATES_V1) {
+    for (uint32_t i = 0; i < s->count; ++i) { /* s->mods[i].folder, .id, .state (CHAOGARAGE_MOD_*) */ }
+}
+```
+
+- A row is PLANNED (to start, not finished yet), STARTED, SKIPPED_ERROR (its start-up code failed; it does not run),
+  LEFT_OUT (a racer pack next to the Metal Sonic mod) or ALL_OFF (the loader switched every mod off after a problem, so it does not run). A running mod is a
+  PLANNED or STARTED row; a folder with a `mod.ini` that has no row is not started.
+- While `finished` is 0 the start is still going on: read the table on the initializing thread then (inside your
+  `SsasrModInitialize`). A mod that starts after yours can still fail and become SKIPPED_ERROR; read it again later (once
+  `finished` is 1, from any thread) if that matters to you.
+- No export (a loader before 1.4.0) or `NULL`: keep your own reading of the mods folder.
 
 ## Release checklist
 
