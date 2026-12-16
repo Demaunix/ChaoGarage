@@ -260,7 +260,7 @@ std::vector<Candidate> checkMods(const SsasrBootstrapV1*b){
         seenMods.push_back({c.label,c.version});
         list.push_back(std::move(c));
     }
-    // 1.4.0: a racer pack (mod ID "five-racers") is left out alone, with a plain line, next to the Metal Sonic mod ("metal-sonic")
+    // 1.4.0: a racer pack is left out alone, with a plain line, next to the Metal Sonic mod ("metal-sonic")
     // instead of every mod stopping: both replace the same game files, and Metal Sonic runs.
     if(std::any_of(list.begin(),list.end(),[](const Candidate&c){return c.id=="metal-sonic";}))for(auto i=list.begin();i!=list.end();){
         if(i->id!="five-racers"){++i;continue;}

@@ -396,7 +396,7 @@ int wmain(int argc, wchar_t** argv) {
         modHeaderCase("e20r-mod-after-vt", "\x0b[mod]\r\nschema=1\r\n[Main]\r\nID=odd\r\n");
         modHeaderCase("e20s-mod-after-nul", std::string("x=1\0[mod]\r\nschema=1\r\n[Main]\r\nID=odd\r\n", 34));
         modHeaderCase("e20t-mod-comment", "[mod ;both loaders]\r\nschema=1\r\n[Main]\r\nID=odd\r\n");
-        // 1.4.0: a racer pack (ID "five-racers") is left out alone, with a plain line, next to the Metal Sonic mod; otherwise it
+        // 1.4.0: a racer pack is left out alone, with a plain line, next to the Metal Sonic mod; otherwise it
         // starts as before. The start-up file's flag 16 (the game's code was checked) is accepted, unknown flags are not.
         {
             const char* kMetalLine = "  Skipped: folder \"Pack\" (version 1.0.0): this racer pack and the Metal Sonic mod replace the same game files, so Metal Sonic runs";

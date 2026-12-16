@@ -29,9 +29,9 @@ To check which one you have: right-click the file → **Properties → Details**
 
 ## Steam Deck and Linux
 
-**Needs ChaoGarage 1.3.4 or later.** With 1.3.3 and earlier, the game shows a white screen and closes under Proton as soon as `dinput8.dll` is in the game folder, with or without mods: those releases gave up on DirectInput when Proton's `dinput8.dll` lacked one rarely used function, and the game could not start without it.
+**Needs ChaoGarage 1.4.0 or later.** With 1.3.3 and earlier, the game shows a white screen and closes under Proton as soon as `dinput8.dll` is in the game folder, with or without mods: those releases gave up on DirectInput when Proton's `dinput8.dll` lacked one rarely used function, and the game could not start without it.
 
-Tested on Linux (Kubuntu 26.04, GE-Proton 11-18, Steam Multiplayer 1.2.2) with the launch options `WINEDLLOVERRIDES="dinput8=n,b" PROTON_USE_WINED3D=1 %command%`; whether `PROTON_USE_WINED3D=1` is needed was not checked. Nobody has confirmed the Steam Deck yet. If you try it, please open an issue saying whether it worked, with `mods\SsasrMods.log` attached.
+The fix was tested on Linux (Kubuntu 26.04, GE-Proton 11-18, Steam Multiplayer 1.2.2: the game reached its menus) in a 1.3.3 `dinput8.dll` with only that check changed; the 1.4.0 files themselves have not been tried on Linux yet. That test used the launch options `WINEDLLOVERRIDES="dinput8=n,b" PROTON_USE_WINED3D=1 %command%`; whether `PROTON_USE_WINED3D=1` is needed was not checked. Nobody has confirmed the Steam Deck yet. If you try it, please open an issue saying whether it worked, with `mods\SsasrMods.log` attached.
 
 On Linux and the Steam Deck the game runs through Proton, Steam's Windows compatibility layer. Proton uses its own built-in `dinput8.dll` and ignores the one in the game folder, so ChaoGarage never starts. The usual fix for a loader like this one is a launch option that tells Proton to use the game folder's copy first:
 
@@ -42,7 +42,7 @@ On Linux and the Steam Deck the game runs through Proton, Steam's Windows compat
    ```
 3. Start the game. If the loader started, the game folder has `mods\SsasrMods.log` with a line starting with `READY: ChaoGarage`.
 
-If the game shows a white screen and closes, first check that both loader files are 1.3.4 or later (see above). Otherwise remove the launch option, move the `mods` folder out of the game folder and try again. If it still fails, the game itself does not start under that Proton version: try another one in **Properties → Compatibility**. If it starts now, the problem is with the loader or a mod: please send the `SsasrMods.log` from the `mods` folder you moved.
+If the game shows a white screen and closes, first check that both loader files are 1.4.0 or later (see above). Otherwise remove the launch option, move the `mods` folder out of the game folder and try again. If it still fails, the game itself does not start under that Proton version: try another one in **Properties → Compatibility**. If it starts now, the problem is with the loader or a mod: please send the `SsasrMods.log` from the `mods` folder you moved.
 
 ## Update
 
