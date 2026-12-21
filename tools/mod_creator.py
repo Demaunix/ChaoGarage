@@ -15,9 +15,12 @@ import struct
 import sys
 import tempfile
 
+from pe_exports import validate_runtime
+
 ROOT = Path(__file__).resolve().parents[1]
 CHUNK = 1024 * 1024
 MAX = 0xFFFFFFFF
+ASSET_RUNTIME_SHA256 = "92bbdbc3cc9837d7f5a58dc96b6001c11985356013bb922959faae5f13b4415b"
 
 
 def fail(message):
@@ -163,21 +166,6 @@ def composed(archive, members, replacement_paths):
     return digest.hexdigest(), cursor, len(sizes)
 
 
-def validate_runtime(path):
-    """Basic machine/header gate only; AllStarsModCheck verifies export tables."""
-    with path.open("rb") as file:
-        dos = file.read(64)
-        if len(dos) != 64 or dos[:2] != b"MZ":
-            fail("Runtime must be a PE DLL")
-        file.seek(struct.unpack_from("<I", dos, 60)[0])
-        pe = file.read(26)
-        if (len(pe) != 26 or pe[:4] != b"PE\0\0"
-                or struct.unpack_from("<H", pe, 4)[0] != 0x14c
-                or not struct.unpack_from("<H", pe, 22)[0] & 0x2000
-                or struct.unpack_from("<H", pe, 24)[0] != 0x10b):
-            fail("Runtime must be a 32-bit (x86) PE DLL")
-
-
 def identity(mod_id, name, version):
     if not isinstance(mod_id, str) or not re.fullmatch("[a-z0-9]+(?:-[a-z0-9]+)*", mod_id) or len(mod_id) > 80:
         fail("Use a unique lowercase mod ID, e.g. my-racer")
@@ -229,8 +217,11 @@ def build(project_file, output, game=None):
         (stage / "runtime").mkdir()
         runtime_out = stage / "runtime" / "mod.dll"
         shutil.copyfile(runtime, runtime_out)
+        validate_runtime(runtime_out)
         # Preserve attribution for the bundled MIT starter; this is not a license for user assets.
         shutil.copyfile(ROOT / "LICENSE", stage / "STARTER-LICENSE.txt")
+        if sha_file(runtime_out) == ASSET_RUNTIME_SHA256:
+            shutil.copyfile(ROOT / "examples" / "asset-only-runtime" / "LICENSE", stage / "ASSET-RUNTIME-LICENSE.txt")
         payload_dir = stage / "payloads"
         payload_dir.mkdir()
 

@@ -4,10 +4,12 @@ import hashlib
 import importlib.util
 from pathlib import Path
 import struct
+import sys
 import tempfile
 import unittest
 
 MODULE = Path(__file__).resolve().parents[2] / "tools" / "mod_creator.py"
+sys.path.insert(0, str(MODULE.parent))
 spec = importlib.util.spec_from_file_location("mod_creator", MODULE)
 m = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(m)
@@ -28,17 +30,9 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def fake_header():
-    # This is deliberately not a loadable DLL: only the generator's PE header
-    # gate is exercised. The separate checker verifies actual exports.
-    data = bytearray(90)
-    data[:2] = b"MZ"
-    struct.pack_into("<I", data, 60, 64)
-    data[64:68] = b"PE\0\0"
-    struct.pack_into("<H", data, 68, 0x14c)
-    struct.pack_into("<H", data, 86, 0x2000)
-    struct.pack_into("<H", data, 88, 0x10b)
-    return data
+def fixture_runtime():
+    # First-party no-op example; inspected as bytes, never executed.
+    return (MODULE.parents[1] / "examples" / "asset-only-runtime" / "example-runtime.dll").read_bytes()
 
 
 class CreatorTests(unittest.TestCase):
@@ -50,7 +44,7 @@ class CreatorTests(unittest.TestCase):
         m.create_project(self.project, "sample-mod", "Sample Mod", "1.0.0")
         (self.project / "runtime").mkdir()
         self.runtime = self.project / "runtime" / "starter_runtime.dll"
-        self.runtime.write_bytes(fake_header())
+        self.runtime.write_bytes(fixture_runtime())
         self.config = self.project / "project.json"
         self.game = self.root / "game"
         self.resource = self.game / "Resource"
@@ -137,9 +131,20 @@ class CreatorTests(unittest.TestCase):
         self.assertFalse(self.out.exists())
 
     def test_wrong_machine_rejected(self):
-        data = fake_header()
-        struct.pack_into("<H", data, 68, 0x8664)
+        data = bytearray(fixture_runtime())
+        pe = struct.unpack_from("<I", data, 60)[0]
+        struct.pack_into("<H", data, pe + 4, 0x8664)
         self.runtime.write_bytes(data)
+        with self.assertRaises(ValueError):
+            m.build(self.config, self.out)
+
+    def test_missing_runtime_export_rejected(self):
+        self.runtime.write_bytes(fixture_runtime().replace(b"SsasrModRollback", b"MissingRollbackX"))
+        with self.assertRaisesRegex(ValueError, "missing required exported"):
+            m.build(self.config, self.out)
+
+    def test_truncated_export_table_rejected(self):
+        self.runtime.write_bytes(fixture_runtime()[:-700])
         with self.assertRaises(ValueError):
             m.build(self.config, self.out)
 

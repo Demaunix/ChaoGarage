@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="session-token" content="__SESSION_TOKEN__">
+  <title>ChaoGarage Mod Creator</title>
+  <link rel="stylesheet" href="/wizard.css">
+  <script src="/wizard.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><span class="brand-mark" aria-hidden="true">CG</span><div><strong>ChaoGarage</strong><span>Mod Creator</span></div></div>
+    <span class="offline"><span></span> Local workspace</span>
+  </header>
+  <main class="shell">
+    <aside class="sidebar">
+      <p class="eyebrow">CREATE A MOD</p>
+      <nav aria-label="Wizard steps">
+        <button class="step current" data-step="1"><span class="step-n">1</span><span><b>Project</b><small>Name and game folder</small></span></button>
+        <button class="step" data-step="2" disabled><span class="step-n">2</span><span><b>Changes</b><small>Choose files and members</small></span></button>
+        <button class="step" data-step="3" disabled><span class="step-n">3</span><span><b>Build</b><small>Review and generate</small></span></button>
+      </nav>
+      <div class="side-note"><strong>Your game stays untouched.</strong><p>Builds go to a separate folder. The creator never installs or executes mods.</p></div>
+    </aside>
+    <section class="content">
+      <div id="page1" class="page">
+        <p class="eyebrow">STEP 1 OF 3</p>
+        <h1>Start your mod</h1>
+        <p class="intro">Choose a name and a clean Steam game folder. The wizard handles the package files and hashes.</p>
+        <div class="panel">
+          <h2>Mod details</h2>
+          <label for="name">Mod name</label>
+          <input id="name" placeholder="e.g. My Racer Mod" maxlength="80">
+          <div class="columns">
+            <div><label for="id">Unique mod ID</label><input id="id" placeholder="my-racer-mod" maxlength="80"><p class="help">Lowercase letters, numbers and hyphens.</p></div>
+            <div><label for="version">Version</label><input id="version" value="1.0.0" placeholder="1.0.0"></div>
+          </div>
+          <label for="game">Game folder</label>
+          <div class="path"><input id="game" placeholder="Folder containing Resource or Scripts"><button class="secondary browse" data-target="game" data-mode="folder" type="button">Browse</button></div>
+          <p class="help">Steam → Library → the game → Properties → Installed Files → Browse.</p>
+          <label for="workspace">Workspace folder</label>
+          <div class="path"><input id="workspace" placeholder="A folder outside the game"><button class="secondary browse" data-target="workspace" data-mode="folder" type="button">Browse</button></div>
+          <p class="help">A new project and packaged mod will be created here. Existing files will not be overwritten.</p>
+        </div>
+        <div class="panel">
+          <h2>Runtime</h2>
+          <div class="runtime-choice"><input type="radio" name="runtime-type" id="builtin" checked><label for="builtin"><b>Asset-only starter</b><span>Included x86 no-op runtime. No compiler required for package creation.</span></label><span class="tag">Recommended</span></div>
+          <div class="runtime-choice"><input type="radio" name="runtime-type" id="custom"><label for="custom"><b>Use my own runtime</b><span>For custom native code. Select your trusted x86 DLL.</span></label></div>
+          <div id="custom-path" hidden><div class="path"><input id="runtime" placeholder="Path to your runtime DLL"><button class="secondary browse" data-target="runtime" data-mode="file" type="button">Browse</button></div></div>
+        </div>
+        <footer class="actions"><button class="primary" id="next1">Continue to changes <span aria-hidden="true">→</span></button></footer>
+      </div>
+      <div id="page2" class="page" hidden>
+        <p class="eyebrow">STEP 2 OF 3</p>
+        <h1>What are you changing?</h1>
+        <p class="intro">Choose the original game file and your edited asset. The original is read only.</p>
+        <div class="panel">
+          <div class="segmented" role="group" aria-label="Change type">
+            <button class="selected" data-kind="file" aria-pressed="true">Whole file</button>
+            <button data-kind="replace" aria-pressed="false">Replace XPAC member</button>
+            <button data-kind="add" aria-pressed="false">Add XPAC member</button>
+          </div>
+          <label for="stock" id="stock-label">Original game file</label>
+          <div class="path"><input id="stock" placeholder="Path within Resource or Scripts"><button class="secondary browse" data-target="stock" data-mode="file">Browse</button></div>
+          <div id="member-options" hidden>
+            <label for="key">Member key (8 hex digits)</label>
+            <div class="path"><input id="key" maxlength="8" placeholder="AABBCCDD"><button id="list-members" class="secondary">Find members</button></div>
+            <p id="member-help" class="help">Choose an existing key for replacement, or an unused key for addition.</p>
+            <div id="members-panel" class="inset" hidden><label for="member-search">Filter keys</label><div class="path"><input id="member-search" maxlength="8" placeholder="Hex prefix"><button id="search-members" class="secondary">Search</button></div><p id="member-count" class="help"></p><div id="members" class="members"></div></div>
+            <button id="extract" class="secondary" type="button">Extract selected member to workspace</button>
+          </div>
+          <label for="edited">Edited asset</label>
+          <div class="path"><input id="edited" placeholder="Edited file outside the game folder"><button class="secondary browse" data-target="edited" data-mode="file">Browse</button></div>
+          <p class="help">Use the correct encoded game asset. This does not convert models, textures or audio.</p>
+          <button class="primary" id="add-change">Add change</button>
+        </div>
+        <div class="panel changes-panel">
+          <div class="panel-heading"><h2>Queued changes <span class="counter" id="queue-count">0</span></h2><button id="clear-queue" class="text-button" disabled>Clear all</button></div>
+          <p id="empty-queue" class="empty">No changes yet. Add an asset above, or continue to build an empty test mod.</p>
+          <div id="queue"></div>
+        </div>
+        <footer class="actions"><button class="secondary back" data-step="1">← Back</button><button class="primary" id="next2">Review build →</button></footer>
+      </div>
+      <div id="page3" class="page" hidden>
+        <p class="eyebrow">STEP 3 OF 3</p>
+        <h1>Review and build</h1>
+        <p class="intro">Generate your project and mod folder. Package generation is not an in-game compatibility test.</p>
+        <div class="panel">
+          <h2 id="review-name"></h2>
+          <dl class="review"><dt>Mod ID</dt><dd id="review-id"></dd><dt>Version</dt><dd id="review-version"></dd><dt>Game folder</dt><dd id="review-game"></dd><dt>Workspace</dt><dd id="review-workspace"></dd><dt>Runtime</dt><dd id="review-runtime"></dd><dt>Changes</dt><dd id="review-count"></dd></dl>
+          <div class="inset output-preview"><b>Generated files</b><p>Editable project • mod.ini • plan.json • allstars-mod.json • runtime DLL • selected payloads</p></div>
+        </div>
+        <div class="notice"><b>Before installing</b><p>Use the current compatible AllStarsModCheck, then test on a clean Windows Steam installation. Native behavior and multiplayer compatibility are not verified here.</p></div>
+        <div id="result" class="panel result" hidden>
+          <h2>Package generated</h2>
+          <p>The original game files were not modified.</p>
+          <label for="result-project">Editable project</label><input id="result-project" readonly>
+          <label for="result-package">Package folder</label><input id="result-package" readonly>
+          <button id="copy-path" class="secondary">Copy package path</button>
+          <p class="help">Run the checker and follow the ChaoGarage first-mod guide before installing.</p>
+        </div>
+        <footer class="actions"><button class="secondary back" data-step="2">← Back</button><button class="primary" id="build">Generate mod package</button></footer>
+      </div>
+      <div id="status" class="status" role="status" hidden></div>
+    </section>
+  </main>
+  <dialog id="picker">
+    <div class="picker-header"><h2 id="picker-title">Select a file</h2><button id="picker-close" class="icon-button" aria-label="Close picker">×</button></div>
+    <div class="path"><input id="picker-path" aria-label="Folder path"><button class="secondary" id="picker-go">Go</button></div>
+    <div class="picker-nav"><button id="picker-up" class="text-button">↑ Parent folder</button><button id="picker-home" class="text-button">Home</button></div>
+    <p id="picker-error" class="error-text" role="alert"></p>
+    <div id="picker-entries" class="picker-entries"></div>
+    <footer class="actions"><button id="picker-cancel" class="secondary">Cancel</button><button class="primary" id="picker-use">Use this folder</button></footer>
+  </dialog>
+</body>
+</html>

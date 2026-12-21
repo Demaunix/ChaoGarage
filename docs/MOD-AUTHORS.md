@@ -1,6 +1,6 @@
 # For mod authors
 
-**Making your first mod?** Begin with the [step-by-step authoring walkthrough](FIRST-MOD.md), including the package creator and x86 starter runtime. This page is the advanced reference.
+**Making your first mod?** Begin with the [graphical Mod Creator](MOD-CREATOR.md) or the [step-by-step authoring walkthrough](FIRST-MOD.md), including the package creator and x86 starter runtime. This page is the advanced reference.
 
 ## Packaging
 

@@ -52,7 +52,7 @@ The loader cannot know which version is "newest" on the internet: it compares wh
 
 ## For mod authors
 
-**New to modding?** Start with the [first-mod walkthrough](docs/FIRST-MOD.md). The offline `tools/mod_creator.py` tool creates a starter project and generates complete packages for simple file and XPAC member changes, including hash pins. See the [native runtime guide](docs/NATIVE-MODS.md) and [migration checklist](docs/MIGRATION.md) for advanced and existing mods. These authoring additions are developmental until Windows and game verification is complete.
+**New to modding?** Launch the [graphical Mod Creator](docs/MOD-CREATOR.md) (`tools\launch-mod-creator.cmd`) to package asset mods without a compiler. Or follow the [first-mod walkthrough](docs/FIRST-MOD.md). The offline `tools/mod_creator.py` tool creates a starter project and generates complete packages for simple file and XPAC member changes, including hash pins. See the [native runtime guide](docs/NATIVE-MODS.md) and [migration checklist](docs/MIGRATION.md) for advanced and existing mods. These authoring additions are developmental until Windows and game verification is complete.
 
 * Do **not** put `ChaoGarage.dll` or `dinput8.dll` in your mod ZIP. Link to this page's releases instead — ready-to-paste text for GameBanana is in [docs/MOD-AUTHORS.md](docs/MOD-AUTHORS.md#text-for-your-gamebanana-page).
 * To require a loader feature, list it in your `allstars-mod.json`:

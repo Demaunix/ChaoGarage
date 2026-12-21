@@ -87,7 +87,7 @@ The exact capability list resides in [capabilities.h](../src/host/capabilities.h
 | P1 | Manager/checker parity for current loader | update profiles and patch formats in the separate manager project; run differential tests before its release |
 | P1 | Migration recipes | generic checklist here; request a representative Kartin package/source with permission; document concrete mapping after inspecting it |
 | P1 | Automated native integration | run the portable tests in CI; generate a mod against a synthetic game fixture, pass the actual Windows loader/checker and prove startup/rollback; then manual Steam smoke test |
-| P2 | Graphical mod creation wizard | UI wraps this same package generator; choose/edit path and type, diagnostic messages, preview and rebuild; no fake character/track creation promise |
+| P2 | Graphical mod creation wizard | Draft implemented: local browser UI wraps the package generator, file picker, XPAC member search and bundled asset-only runtime. Pending browser/Windows game verification; no fake character/track creation promise |
 | P2 | Official SDK distribution | package and version the existing public headers, starter and samples; document game-specific hook ownership and add stable helper APIs only after design review |
 | P2 | Advanced authoring | variants/optional/patch/RTSC generation using the existing patch engine rather than duplicating it; inspect common packs and verify actual conflicts |
 | Future | Character/track registration API | design and implement only after confirming game's underlying tables, registration and multiplayer behavior; maintain existing ABI and capability negotiation |
@@ -100,6 +100,6 @@ Run the portable authoring tests with Python 3.10+:
 python -m unittest discover -s tests/authoring -v
 ```
 
-Synthetic tests cover output hashes, stock preservation, supported archive layout and malformed archive handling, zero-sized members, add/replace, traversal, symlinks, duplicate operations, output and runtime header checks. An additional local smoke exercise packaged the companion manager's existing x86 minimal DLL; that is a package assembly check, not execution. The new starter runtime and generated mod have **not** been built/run in the Steam game or checked by the actual Windows loader in this audit.
+Synthetic tests cover output hashes, stock preservation, supported archive layout and malformed archive handling, zero-sized members, add/replace, traversal, symlinks, duplicate operations, output and runtime PE header/export checks. Wizard backend tests also cover project rebuild, no compiler packaging, extraction, workspace boundaries and local HTTP access controls. An additional local smoke exercise packaged the companion manager's existing x86 minimal DLL; that is a package assembly check, not execution. The new starter runtime and generated mod have **not** been built/run in the Steam game or checked by the actual Windows loader in this audit.
 
 Proposed definition of done for a community SDK release: a new author independently follows the guide, builds the starter, generates a real permitted asset mod, runs the official checker with a current profile, sees expected runtime logs and visible asset change in game, tests alongside another mod and publishes only their own payloads.

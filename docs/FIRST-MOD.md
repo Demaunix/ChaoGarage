@@ -2,6 +2,8 @@
 
 This guide is for *Sonic & SEGA All-Stars Racing* on PC (Steam). It takes you from a new project to a **complete mod folder**, with all the resource and runtime hashes generated for you. Start here before using the [advanced author reference](MOD-AUTHORS.md).
 
+**Prefer a graphical workflow?** Start with the [Mod Creator wizard](MOD-CREATOR.md), which includes the first-party asset-only runtime and does not require a compiler for basic package creation. The following sections describe the manual/CLI workflow.
+
 ## What you need
 
 - A clean, supported Steam installation of the game and the two files from the same [ChaoGarage release](https://github.com/Demaunix/ChaoGarage/releases/latest). This guide targets 1.4.0; the simple plan formats used here date back to schema 1.
@@ -119,7 +121,7 @@ The assumed 1.2.0 profile is useful only for the baseline capabilities of **this
 - 1: insufficient information; investigate every reason (unknown loader/profile, untested native interaction, etc.).
 - 2: definite incompatible finding (fix before installing).
 
-The creator checks only the basic x86 PE DLL header. The checker validates the exact export names; only a game test demonstrates behavior.
+The creator statically checks the x86 PE DLL header and both required direct executable exports. The separate checker validates package requirements and compatibility; only a game test demonstrates behavior.
 
 First test with only your mod installed (move other mods out and back later, do not delete them). Confirm the install folder and the loader log, run a race, return to the menu, restart, and verify the change persists. Next test with the mods you claim to support, especially Metal Sonic and, for gameplay-affecting work, multiplayer with a consenting test lobby. No built-in network parity guarantee exists. Record version, mod set, observed results and failures. Use [Troubleshooting](TROUBLESHOOTING.md) when the loader refuses a package.
 
