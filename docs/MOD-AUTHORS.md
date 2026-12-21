@@ -1,5 +1,7 @@
 # For mod authors
 
+**Making your first mod?** Begin with the [graphical Mod Creator](MOD-CREATOR.md) or the [step-by-step authoring walkthrough](FIRST-MOD.md), including the package creator and x86 starter runtime. This page is the advanced reference.
+
 ## Packaging
 
 * Ship your mod as **one folder** that players put into `mods\`: `mod.ini`, `plan.json`, your runtime DLL, your payloads, optionally `allstars-mod.json`. The format is specified in the All-Stars Mod Manager's `docs/PACKAGE-FORMAT.md`.

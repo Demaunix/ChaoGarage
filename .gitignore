@@ -5,3 +5,6 @@ out/
 *.lib
 *.pdb
 out-*/
+
+__pycache__/
+*.py[cod]

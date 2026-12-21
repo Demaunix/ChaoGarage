@@ -1,0 +1,4 @@
+LIBRARY starter_runtime
+EXPORTS
+    SsasrModInitialize
+    SsasrModRollback
