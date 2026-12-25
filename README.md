@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/banner.png" alt="ChaoGarage — mod loader for Sonic &amp; SEGA All-Stars Racing on PC" width="100%">
+  <img src="assets/banner.png" alt="ChaoGarage: a Hero Chao in a bathtub car, a Chao in an orange box car and a Dark Chao in a flame car race under a banner with the name" width="100%">
 </p>
 
 <p align="center">
@@ -13,7 +13,9 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-ffd84d" alt="MIT license"></a>
 </p>
 
-**ChaoGarage** loads mods into *Sonic & SEGA All-Stars Racing* (Steam, PC). It is two small files that sit next to the game:
+**ChaoGarage** is a free mod loader for *Sonic & SEGA All-Stars Racing* (Steam, PC). It is two small files that sit next to the game and always come together in one release. If the two files don't match, or your version of the game isn't supported, a message tells you what is wrong.
+
+*This is an unofficial fan project, not affiliated with or endorsed by SEGA. Chao are © SEGA.*
 
 | File | What it does |
 |---|---|
@@ -68,4 +70,4 @@ Every release lists the SHA-256 of each file (`SHA256SUMS.txt`) and ships `BUILD
 
 * [Changelog](CHANGELOG.md) · [Design notes](docs/DESIGN.md) · [Release procedure](docs/RELEASE-PROCEDURE.md) · [Contributing](CONTRIBUTING.md)
 * Original code: [MIT license](LICENSE). The DLLs also contain Microsoft C/C++ runtime code linked by the compiler: [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
-* *Sonic*, *SEGA* and *Sonic & SEGA All-Stars Racing* are trademarks of SEGA. ChaoGarage is an unofficial fan project, not affiliated with or endorsed by SEGA, and contains no game files.
+* *Sonic*, *SEGA* and *Sonic & SEGA All-Stars Racing* are trademarks of SEGA. ChaoGarage is an unofficial fan project, not affiliated with or endorsed by SEGA, and contains no game files. About the banner picture: [assets/ARTWORK.md](assets/ARTWORK.md).

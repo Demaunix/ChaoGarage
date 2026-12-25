@@ -25,7 +25,7 @@ The 1.0 loader files that mods shipped before this repository existed were tied 
 
 ## Artwork
 
-`assets/banner.svg` is original artwork made for this project from plain shapes and text. It uses no logo, character or artwork from any game.
+`assets/banner.png` is an AI-generated fan picture of three Chao, characters that belong to SEGA. `assets/banner.svg` is the previous banner, which contains official Chao artwork from SEGA's Sonic Channel. Neither picture is covered by the MIT license or part of the DLLs. Details: [assets/ARTWORK.md](../assets/ARTWORK.md).
 
 ## Trademarks
 
